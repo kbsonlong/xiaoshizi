@@ -54,6 +54,10 @@ pub struct AiSettings {
 pub struct OcrModelStatus {
     pub ready: bool,
     pub downloading: bool,
+    pub progress_percent: f64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub current_file: Option<String>,
     pub message: String,
 }
 
@@ -186,6 +190,10 @@ impl Default for OcrModelStatus {
         Self {
             ready: false,
             downloading: false,
+            progress_percent: 0.0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            current_file: None,
             message: "本地 OCR 模型尚未下载".into(),
         }
     }

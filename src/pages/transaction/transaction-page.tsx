@@ -1,6 +1,7 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
 import { analyzeTransactionImage, analyzeTransactionText } from "@/lib/api/ai";
+import { extractErrorMessage } from "@/lib/error-utils";
 import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import {
   TransactionFilters,
@@ -53,7 +54,7 @@ export function TransactionPage() {
     deleteTransaction,
     updateTransaction,
   } = useTransactionStore();
-  const { fetchSettings, localPreferences } = useSettingsStore();
+  const { fetchSettings, localPreferences, ocrModel } = useSettingsStore();
   const [filters, setFilters] = useState<TransactionFiltersValue>({
     query: "",
     type: "all",
@@ -67,6 +68,7 @@ export function TransactionPage() {
   const [aiInput, setAiInput] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [aiSuggestion, setAiSuggestion] = useState<AiTransactionSuggestion | null>(null);
   const [aiDraft, setAiDraft] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [aiDraftVersion, setAiDraftVersion] = useState(0);
@@ -89,6 +91,21 @@ export function TransactionPage() {
       setAddDialogOpenSignal((value) => value + 1);
     }
   }, [localPreferences.autoOpenAddDialog]);
+
+  useEffect(() => {
+    if (!ocrModel.downloading) {
+      if (ocrModel.ready && aiNotice?.includes("本地 OCR 模型缺失")) {
+        setAiNotice("本地 OCR 模型已下载完成，可以重新上传截图识别。");
+      }
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void fetchSettings();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [aiNotice, fetchSettings, ocrModel.downloading, ocrModel.ready]);
 
   const filteredTransactions = transactions.filter((transaction) => {
     const query = filters.query.trim().toLowerCase();
@@ -144,6 +161,7 @@ export function TransactionPage() {
 
     setAiLoading(true);
     setAiError(null);
+    setAiNotice(null);
     setOcrFileName(null);
     try {
       const suggestion = await analyzeTransactionText({ text });
@@ -155,7 +173,7 @@ export function TransactionPage() {
         localPreferences.defaultAccount,
       );
     } catch (error) {
-      setAiError(error instanceof Error ? error.message : "AI 识别失败");
+      setAiError(extractErrorMessage(error, "AI 识别失败"));
     } finally {
       setAiLoading(false);
     }
@@ -176,6 +194,7 @@ export function TransactionPage() {
 
     setAiLoading(true);
     setAiError(null);
+    setAiNotice(null);
     setOcrFileName(file.name);
     try {
       const base64Data = await readFileAsBase64(file);
@@ -192,12 +211,11 @@ export function TransactionPage() {
         localPreferences.defaultAccount,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : "AI 识别失败";
+      const message = extractErrorMessage(error, "AI 识别失败");
       if (message.startsWith("OCR_MODEL_DOWNLOAD_STARTED::")) {
         const notice = message.replace("OCR_MODEL_DOWNLOAD_STARTED::", "");
-        window.alert(notice);
         void fetchSettings();
-        setAiError(notice);
+        setAiNotice(notice);
         return;
       }
       setAiError(message);
@@ -326,6 +344,26 @@ export function TransactionPage() {
             {ocrFileName ? (
               <div className="text-sm text-muted-foreground">
                 最近识别图片：{ocrFileName}
+              </div>
+            ) : null}
+            {aiNotice ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                {aiNotice}
+              </div>
+            ) : null}
+            {ocrModel.downloading ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                <p>OCR 模型下载中：{ocrModel.progressPercent.toFixed(1)}%</p>
+                <p className="mt-1">{ocrModel.message}</p>
+                {ocrModel.currentFile ? (
+                  <p className="mt-1">当前文件：{ocrModel.currentFile}</p>
+                ) : null}
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-amber-100">
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-[width] duration-300"
+                    style={{ width: `${Math.max(0, Math.min(100, ocrModel.progressPercent))}%` }}
+                  />
+                </div>
               </div>
             ) : null}
             {aiError ? (

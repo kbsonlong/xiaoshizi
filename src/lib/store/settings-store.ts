@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { extractErrorMessage } from "@/lib/error-utils";
 import {
   getSettingsBundle,
   runCloudSync,
@@ -64,6 +65,10 @@ const defaultBundle: SettingsBundle = {
   ocrModel: {
     ready: false,
     downloading: false,
+    progressPercent: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    currentFile: null,
     message: "本地 OCR 模型尚未下载",
   },
   cloudStatus: {
@@ -94,7 +99,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         loading: false,
-        error: error instanceof Error ? error.message : "加载设置失败",
+        error: extractErrorMessage(error, "加载设置失败"),
       });
     }
   },
@@ -107,7 +112,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         saving: false,
-        error: error instanceof Error ? error.message : "保存云同步设置失败",
+        error: extractErrorMessage(error, "保存云同步设置失败"),
       });
     }
   },
@@ -120,7 +125,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         saving: false,
-        error: error instanceof Error ? error.message : "保存 AI 设置失败",
+        error: extractErrorMessage(error, "保存 AI 设置失败"),
       });
     }
   },
@@ -133,7 +138,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         saving: false,
-        error: error instanceof Error ? error.message : "保存本地偏好失败",
+        error: extractErrorMessage(error, "保存本地偏好失败"),
       });
     }
   },
@@ -146,7 +151,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         saving: false,
-        error: error instanceof Error ? error.message : "测试云同步配置失败",
+        error: extractErrorMessage(error, "测试云同步配置失败"),
       });
     }
   },
@@ -159,7 +164,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     } catch (error) {
       set({
         saving: false,
-        error: error instanceof Error ? error.message : "执行云同步失败",
+        error: extractErrorMessage(error, "执行云同步失败"),
       });
     }
   },

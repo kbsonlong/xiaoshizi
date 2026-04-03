@@ -1,5 +1,6 @@
 use tauri::State;
 
+use crate::error::format_error;
 use crate::models::ai::{AiAnalyzeRequest, AiImageAnalyzeRequest, AiTransactionSuggestion};
 use crate::AppState;
 
@@ -8,7 +9,7 @@ pub fn get_ai_status(state: State<'_, AppState>) -> Result<String, String> {
     let settings = state
         .settings_service
         .get_ai_settings()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
 
     let message = if settings.cloud.enabled && !settings.cloud.api_key.trim().is_empty() {
         format!(
@@ -30,15 +31,15 @@ pub fn analyze_transaction_text(
     let settings = state
         .settings_service
         .get_ai_settings()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
     let preferences = state
         .settings_service
         .get_local_preferences()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
     let categories = state
         .category_service
         .get_categories()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
 
     state
         .ai_service
@@ -48,7 +49,7 @@ pub fn analyze_transaction_text(
             &categories,
             &preferences.default_account,
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| format_error(&error))
 }
 
 #[tauri::command]
@@ -59,15 +60,15 @@ pub fn analyze_transaction_image(
     let settings = state
         .settings_service
         .get_ai_settings()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
     let preferences = state
         .settings_service
         .get_local_preferences()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
     let categories = state
         .category_service
         .get_categories()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format_error(&error))?;
 
     state
         .ai_service
@@ -77,5 +78,5 @@ pub fn analyze_transaction_image(
             &categories,
             &preferences.default_account,
         )
-        .map_err(|error| error.to_string())
+        .map_err(|error| format_error(&error))
 }

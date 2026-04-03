@@ -53,6 +53,18 @@ export function SettingsPage() {
     aiForm.reset(ai);
   }, [ai, aiForm]);
 
+  useEffect(() => {
+    if (!ocrModel.downloading) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void fetchSettings();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [fetchSettings, ocrModel.downloading]);
+
   return (
     <div className="space-y-6">
       <Card>
@@ -254,7 +266,24 @@ export function SettingsPage() {
           <p className="mt-2 text-muted-foreground">
             状态：{ocrModel.ready ? "已就绪" : ocrModel.downloading ? "下载中" : "未就绪"}
           </p>
+          {ocrModel.downloading ? (
+            <>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary/80">
+                <div
+                  className="h-full rounded-full bg-orange-500 transition-[width] duration-300"
+                  style={{ width: `${Math.max(0, Math.min(100, ocrModel.progressPercent))}%` }}
+                />
+              </div>
+              <p className="mt-2 text-muted-foreground">
+                进度：{ocrModel.progressPercent.toFixed(1)}%
+                {ocrModel.currentFile ? ` · 当前文件：${ocrModel.currentFile}` : ""}
+              </p>
+            </>
+          ) : null}
           <p className="mt-1 text-muted-foreground">{ocrModel.message}</p>
+          <p className="mt-1 break-all text-muted-foreground">
+            模型目录：~/Library/Application Support/com.xiaoshizi.bookkeeping/models/ocr
+          </p>
         </div>
 
         <div className="mt-6 flex justify-end">

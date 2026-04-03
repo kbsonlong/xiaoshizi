@@ -15,3 +15,10 @@ pub enum AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+pub fn format_error(error: &AppError) -> String {
+    match error {
+        AppError::Anyhow(inner) => format!("{inner:#}"),
+        _ => error.to_string(),
+    }
+}

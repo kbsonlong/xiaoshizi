@@ -40,6 +40,10 @@ export type AiSettings = {
 export type OcrModelStatus = {
   ready: boolean;
   downloading: boolean;
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  currentFile: string | null;
   message: string;
 };
 

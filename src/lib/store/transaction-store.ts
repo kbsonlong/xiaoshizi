@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { extractErrorMessage } from "@/lib/error-utils";
 import {
   createTransaction,
   deleteTransactionById,
@@ -36,7 +37,7 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
     } catch (error) {
       set({
         loading: false,
-        error: error instanceof Error ? error.message : "初始化数据失败",
+        error: extractErrorMessage(error, "初始化数据失败"),
       });
     }
   },
@@ -52,7 +53,7 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
     } catch (error) {
       set({
         loading: false,
-        error: error instanceof Error ? error.message : "创建交易失败",
+        error: extractErrorMessage(error, "创建交易失败"),
       });
     }
   },
@@ -70,7 +71,7 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
     } catch (error) {
       set({
         loading: false,
-        error: error instanceof Error ? error.message : "更新交易失败",
+        error: extractErrorMessage(error, "更新交易失败"),
       });
     }
   },
@@ -86,7 +87,7 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
     } catch (error) {
       set({
         loading: false,
-        error: error instanceof Error ? error.message : "删除交易失败",
+        error: extractErrorMessage(error, "删除交易失败"),
       });
     }
   },
