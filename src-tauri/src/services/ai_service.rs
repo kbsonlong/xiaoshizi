@@ -1,6 +1,7 @@
-use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
+use reqwest::blocking::Client;
 use serde_json::Value;
 
 use crate::ai::nlp_engine::NlpEngine;
@@ -186,35 +187,7 @@ impl AIService {
             ]
         });
 
-        let output = Command::new("curl")
-            .arg("-sS")
-            .arg("--max-time")
-            .arg(config.timeout_seconds.max(5).to_string())
-            .arg("-X")
-            .arg("POST")
-            .arg(&url)
-            .arg("-H")
-            .arg("Content-Type: application/json")
-            .arg("-H")
-            .arg(format!("Authorization: Bearer {}", config.api_key))
-            .arg("-d")
-            .arg(payload.to_string())
-            .output()
-            .context("调用云端 AI 失败")?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            bail!(
-                "云端 AI 请求失败: {}",
-                if !stderr.is_empty() { stderr } else { stdout }
-            );
-        }
-
-        let response_text =
-            String::from_utf8(output.stdout).context("云端 AI 返回内容不是合法 UTF-8")?;
-        let response: Value =
-            serde_json::from_str(&response_text).context("云端 AI 返回 JSON 解析失败")?;
+        let response = post_cloud_ai_request(&url, &payload, config, "调用云端 AI 失败")?;
         let content = response
             .get("choices")
             .and_then(|choices| choices.get(0))
@@ -269,35 +242,8 @@ impl AIService {
             ]
         });
 
-        let output = Command::new("curl")
-            .arg("-sS")
-            .arg("--max-time")
-            .arg(config.timeout_seconds.max(5).to_string())
-            .arg("-X")
-            .arg("POST")
-            .arg(&url)
-            .arg("-H")
-            .arg("Content-Type: application/json")
-            .arg("-H")
-            .arg(format!("Authorization: Bearer {}", config.api_key))
-            .arg("-d")
-            .arg(payload.to_string())
-            .output()
-            .context("调用云端图片 AI 失败")?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            bail!(
-                "云端图片 AI 请求失败: {}",
-                if !stderr.is_empty() { stderr } else { stdout }
-            );
-        }
-
-        let response_text =
-            String::from_utf8(output.stdout).context("云端图片 AI 返回内容不是合法 UTF-8")?;
-        let response: Value =
-            serde_json::from_str(&response_text).context("云端图片 AI 返回 JSON 解析失败")?;
+        let response =
+            post_cloud_ai_request(&url, &payload, config, "调用云端图片 AI 失败")?;
         let content = response
             .get("choices")
             .and_then(|choices| choices.get(0))
@@ -320,6 +266,46 @@ impl AIService {
             None,
         ))
     }
+}
+
+fn post_cloud_ai_request(
+    url: &str,
+    payload: &Value,
+    config: &CloudAiConfig,
+    request_context: &str,
+) -> anyhow::Result<Value> {
+    let request_context = request_context.to_string();
+    let client = Client::builder()
+        .timeout(Duration::from_secs(config.timeout_seconds.max(5) as u64))
+        .build()
+        .context(request_context.clone())?;
+
+    let response = client
+        .post(url)
+        .header("Content-Type", "application/json")
+        .bearer_auth(&config.api_key)
+        .body(payload.to_string())
+        .send()
+        .context(request_context)?;
+
+    let status = response.status();
+    let response_text = response
+        .text()
+        .context("云端 AI 返回内容不是合法 UTF-8")?;
+
+    if !status.is_success() {
+        let detail = response_text.trim();
+        bail!(
+            "云端 AI 请求失败: {}",
+            if detail.is_empty() {
+                status.to_string()
+            } else {
+                detail.to_string()
+            }
+        );
+    }
+
+    serde_json::from_str(&response_text).context("云端 AI 返回 JSON 解析失败")
 }
 
 fn build_suggestion_from_json(
