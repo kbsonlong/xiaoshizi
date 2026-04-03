@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AiSettings,
   CloudConfigTestResult,
   CloudSyncConfig,
   LocalPreferences,
@@ -12,6 +13,10 @@ export function getSettingsBundle() {
 
 export function saveCloudSyncConfig(config: CloudSyncConfig) {
   return invoke<SettingsBundle>("save_cloud_sync_config", { config });
+}
+
+export function saveAiSettings(settings: AiSettings) {
+  return invoke<SettingsBundle>("save_ai_settings", { settings });
 }
 
 export function saveLocalPreferences(preferences: LocalPreferences) {

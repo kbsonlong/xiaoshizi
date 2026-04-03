@@ -2,11 +2,13 @@ import { create } from "zustand";
 import {
   getSettingsBundle,
   runCloudSync,
+  saveAiSettings,
   saveCloudSyncConfig,
   saveLocalPreferences,
   testCloudSyncConfig,
 } from "@/lib/api/settings";
 import type {
+  AiSettings,
   CloudConfigTestResult,
   CloudSyncConfig,
   LocalPreferences,
@@ -20,6 +22,7 @@ type SettingsStore = SettingsBundle & {
   error: string | null;
   fetchSettings: () => Promise<void>;
   saveCloudSettings: (config: CloudSyncConfig) => Promise<void>;
+  saveAiSettings: (settings: AiSettings) => Promise<void>;
   savePreferences: (preferences: LocalPreferences) => Promise<void>;
   testCloudSettings: (config: CloudSyncConfig) => Promise<void>;
   syncNow: () => Promise<void>;
@@ -37,10 +40,26 @@ const defaultBundle: SettingsBundle = {
     pathPrefix: "xiaoshizi",
     autoSyncOnLaunch: false,
   },
+  ai: {
+    cloud: {
+      enabled: false,
+      providerName: "OpenAI Compatible",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "",
+      model: "gpt-4o-mini",
+      timeoutSeconds: 20,
+    },
+    local: {
+      enabled: true,
+      modelName: "minilm-classifier",
+      modelPath: "models/onnx/nlp/minilm-classifier.onnx",
+    },
+  },
   localPreferences: {
     defaultAccount: "现金",
     defaultPageSize: 10,
     autoOpenAddDialog: false,
+    accountOptions: ["现金", "银行卡", "微信", "支付宝"],
   },
   cloudStatus: {
     configured: false,
@@ -66,7 +85,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     set({ loading: true, error: null });
     try {
       const bundle = await getSettingsBundle();
-      set({ ...bundle, loading: false });
+      set({ ...normalizeBundle(bundle), loading: false });
     } catch (error) {
       set({
         loading: false,
@@ -79,7 +98,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     set({ saving: true, error: null });
     try {
       const bundle = await saveCloudSyncConfig(config);
-      set({ ...bundle, saving: false });
+      set({ ...normalizeBundle(bundle), saving: false });
     } catch (error) {
       set({
         saving: false,
@@ -88,11 +107,24 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     }
   },
 
+  saveAiSettings: async (settings) => {
+    set({ saving: true, error: null });
+    try {
+      const bundle = await saveAiSettings(settings);
+      set({ ...normalizeBundle(bundle), saving: false });
+    } catch (error) {
+      set({
+        saving: false,
+        error: error instanceof Error ? error.message : "保存 AI 设置失败",
+      });
+    }
+  },
+
   savePreferences: async (preferences) => {
     set({ saving: true, error: null });
     try {
       const bundle = await saveLocalPreferences(preferences);
-      set({ ...bundle, saving: false });
+      set({ ...normalizeBundle(bundle), saving: false });
     } catch (error) {
       set({
         saving: false,
@@ -118,7 +150,7 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     set({ saving: true, error: null, testResult: null });
     try {
       const bundle = await runCloudSync();
-      set({ ...bundle, saving: false });
+      set({ ...normalizeBundle(bundle), saving: false });
     } catch (error) {
       set({
         saving: false,
@@ -127,3 +159,57 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
     }
   },
 }));
+
+function normalizeBundle(bundle: Partial<SettingsBundle>): SettingsBundle {
+  const accountOptions = normalizeAccountOptions(
+    bundle.localPreferences?.accountOptions,
+  );
+  const defaultAccount = accountOptions.includes(
+    bundle.localPreferences?.defaultAccount ?? "",
+  )
+    ? (bundle.localPreferences?.defaultAccount as string)
+    : accountOptions[0];
+
+  return {
+    cloudSync: {
+      ...defaultBundle.cloudSync,
+      ...bundle.cloudSync,
+    },
+    ai: {
+      cloud: {
+        ...defaultBundle.ai.cloud,
+        ...bundle.ai?.cloud,
+      },
+      local: {
+        ...defaultBundle.ai.local,
+        ...bundle.ai?.local,
+      },
+    },
+    localPreferences: {
+      ...defaultBundle.localPreferences,
+      ...bundle.localPreferences,
+      defaultAccount,
+      accountOptions,
+    },
+    cloudStatus: {
+      ...defaultBundle.cloudStatus,
+      ...bundle.cloudStatus,
+    },
+    syncActivity: {
+      ...defaultBundle.syncActivity,
+      ...bundle.syncActivity,
+    },
+  };
+}
+
+function normalizeAccountOptions(values: string[] | undefined) {
+  const source = Array.isArray(values) ? values : defaultBundle.localPreferences.accountOptions;
+  const result: string[] = [];
+  for (const value of source) {
+    const trimmed = String(value ?? "").trim();
+    if (trimmed && !result.includes(trimmed)) {
+      result.push(trimmed);
+    }
+  }
+  return result.length > 0 ? result : defaultBundle.localPreferences.accountOptions;
+}

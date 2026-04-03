@@ -14,6 +14,27 @@ export type LocalPreferences = {
   defaultAccount: string;
   defaultPageSize: number;
   autoOpenAddDialog: boolean;
+  accountOptions: string[];
+};
+
+export type CloudAiConfig = {
+  enabled: boolean;
+  providerName: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutSeconds: number;
+};
+
+export type LocalAiConfig = {
+  enabled: boolean;
+  modelName: string;
+  modelPath: string;
+};
+
+export type AiSettings = {
+  cloud: CloudAiConfig;
+  local: LocalAiConfig;
 };
 
 export type CloudSyncStatus = {
@@ -25,10 +46,15 @@ export type CloudSyncStatus = {
 export type CloudConfigTestResult = {
   success: boolean;
   message: string;
+  canRead: boolean;
+  canWrite: boolean;
+  readMessage: string;
+  writeMessage: string;
 };
 
 export type SettingsBundle = {
   cloudSync: CloudSyncConfig;
+  ai: AiSettings;
   localPreferences: LocalPreferences;
   cloudStatus: CloudSyncStatus;
   syncActivity: SyncActivity;

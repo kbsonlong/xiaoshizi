@@ -1,19 +1,46 @@
 import { useEffect, useState } from "react";
+import { analyzeTransactionText } from "@/lib/api/ai";
 import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import {
   TransactionFilters,
   type TransactionFiltersValue,
 } from "@/components/transaction/transaction-filters";
 import { TransactionList } from "@/components/transaction/transaction-list";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useSettingsStore } from "@/lib/store/settings-store";
 import { useTransactionStore } from "@/lib/store/transaction-store";
+import type {
+  AiTransactionSuggestion,
+  Category,
+  TransactionInput,
+} from "@/types";
 
 type SortField = "date" | "amount" | "title" | "category";
 type SortDirection = "asc" | "desc";
+type DraftTransactionType = "expense" | "income";
+type AiDraftState = {
+  title: string;
+  amount: string;
+  category: string;
+  account: string;
+  transactionType: DraftTransactionType;
+  notes: string;
+  date: string;
+};
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
+const EMPTY_AI_DRAFT: AiDraftState = {
+  title: "",
+  amount: "",
+  category: "",
+  account: "现金",
+  transactionType: "expense",
+  notes: "",
+  date: "",
+};
 
 export function TransactionPage() {
   const {
@@ -36,6 +63,14 @@ export function TransactionPage() {
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
   const [addDialogOpenSignal, setAddDialogOpenSignal] = useState<number>(0);
+  const [aiInput, setAiInput] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuggestion, setAiSuggestion] = useState<AiTransactionSuggestion | null>(null);
+  const [aiDraft, setAiDraft] = useState<AiDraftState>(EMPTY_AI_DRAFT);
+  const [aiDraftVersion, setAiDraftVersion] = useState(0);
+  const safeCategories = sanitizeCategories(categories);
+  const accountOptions = sanitizeAccountOptions(localPreferences.accountOptions);
 
   useEffect(() => {
     void fetchBootstrap();
@@ -97,8 +132,280 @@ export function TransactionPage() {
     setPage(1);
   }, [filters, sortField, sortDirection, pageSize]);
 
+  async function handleAiAnalyze() {
+    const text = aiInput.trim();
+    if (!text) {
+      setAiError("先输入一段要识别的记账文本");
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const suggestion = await analyzeTransactionText({ text });
+      setAiSuggestion(suggestion);
+      setAiDraft({
+        title: suggestion.title ?? "",
+        amount:
+          suggestion.amount != null && Number.isFinite(suggestion.amount)
+            ? String(suggestion.amount)
+            : "",
+        category: suggestion.category ?? "",
+        account: normalizeAccountValue(
+          suggestion.account,
+          accountOptions,
+          localPreferences.defaultAccount,
+        ),
+        transactionType: normalizeTransactionType(suggestion.transactionType),
+        notes: suggestion.notes ?? "",
+        date: new Date().toISOString(),
+      });
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "AI 识别失败");
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  function buildSuggestionInput() {
+    const amount = Number(aiDraft.amount);
+    if (!aiDraft.title.trim() || !aiDraft.category || !Number.isFinite(amount) || amount <= 0) {
+      return null;
+    }
+
+    return {
+      title: aiDraft.title.trim(),
+      amount,
+      category: aiDraft.category,
+      account: normalizeAccountValue(
+        aiDraft.account,
+        accountOptions,
+        localPreferences.defaultAccount,
+      ),
+      transactionType: aiDraft.transactionType,
+      notes: aiDraft.notes.trim() ? aiDraft.notes.trim() : null,
+      date: aiDraft.date || new Date().toISOString(),
+    } satisfies TransactionInput;
+  }
+
+  async function handleDirectAddFromSuggestion() {
+    const input = buildSuggestionInput();
+    if (!input) {
+      setAiError("识别结果还不完整，至少需要金额和分类才能直接新增");
+      return;
+    }
+
+    setAiError(null);
+    await addTransaction(input);
+  }
+
+  function applySuggestionToDialog() {
+    const input = buildSuggestionInput();
+    if (!aiSuggestion) {
+      return;
+    }
+    setAiDraft({
+      title: input?.title ?? aiDraft.title ?? aiSuggestion.title ?? "",
+      amount:
+        input?.amount != null
+          ? String(input.amount)
+          : aiDraft.amount ||
+            (aiSuggestion.amount != null ? String(aiSuggestion.amount) : ""),
+      category: input?.category ?? aiDraft.category ?? aiSuggestion.category ?? "",
+      account:
+        input?.account ??
+        aiDraft.account ??
+        aiSuggestion.account ??
+        localPreferences.defaultAccount,
+      transactionType:
+        input?.transactionType ??
+        aiDraft.transactionType ??
+        normalizeTransactionType(aiSuggestion.transactionType),
+      notes: input?.notes ?? aiDraft.notes ?? aiSuggestion.notes ?? "",
+      date: input?.date ?? new Date().toISOString(),
+    });
+    setAiDraftVersion((value) => value + 1);
+    setAddDialogOpenSignal((value) => value + 1);
+  }
+
+  const aiDraftType = aiDraft.transactionType;
+  const aiDraftCategories = safeCategories.filter(
+    (category) => category.kind === aiDraftType,
+  );
+
   return (
     <div className="space-y-6">
+      <Card>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <h2 className="text-xl font-bold">AI 录入助手</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              输入一句自然语言，系统会先调用云端 OpenAI 兼容接口，失败时自动回退本地轻量模型。
+            </p>
+          </div>
+          <div className="text-sm text-muted-foreground">
+            当前默认账户：{localPreferences.defaultAccount}
+          </div>
+        </div>
+        <div className="mt-5 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+          <div className="space-y-3">
+            <textarea
+              className="min-h-28 w-full rounded-2xl border border-border bg-white px-4 py-3 text-sm outline-none transition focus:border-primary"
+              onChange={(event) => setAiInput(event.currentTarget.value)}
+              placeholder="例如：今天中午和同事吃饭花了 68 元，走招商银行卡"
+              value={aiInput}
+            />
+            <div className="flex justify-end">
+              <Button
+                disabled={aiLoading}
+                onClick={() => void handleAiAnalyze()}
+                type="button"
+              >
+                {aiLoading ? "识别中..." : "AI 识别"}
+              </Button>
+            </div>
+            {aiError ? (
+              <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+                {aiError}
+              </div>
+            ) : null}
+          </div>
+          <div className="rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+            <p className="font-semibold">识别结果</p>
+            {aiSuggestion ? (
+              <>
+                <div className="mt-3 grid gap-3">
+                  <label className="space-y-2">
+                    <span className="text-xs text-muted-foreground">标题</span>
+                    <Input
+                      value={aiDraft.title}
+                      onChange={(event) => {
+                        const nextTitle = event.currentTarget.value;
+                        setAiDraft((current) => ({
+                          ...current,
+                          title: nextTitle,
+                        }));
+                      }}
+                    />
+                  </label>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label className="space-y-2">
+                      <span className="text-xs text-muted-foreground">金额</span>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={aiDraft.amount}
+                        onChange={(event) => {
+                          const nextAmount = event.currentTarget.value;
+                          setAiDraft((current) => ({
+                            ...current,
+                            amount: nextAmount,
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="space-y-2">
+                      <span className="text-xs text-muted-foreground">账户</span>
+                      <Select
+                        value={normalizeAccountValue(
+                          aiDraft.account,
+                          accountOptions,
+                          localPreferences.defaultAccount,
+                        )}
+                        onChange={(event) => {
+                          const nextAccount = event.currentTarget.value;
+                          setAiDraft((current) => ({
+                            ...current,
+                            account: nextAccount,
+                          }));
+                        }}
+                      >
+                        {accountOptions.map((account) => (
+                          <option key={account} value={account}>
+                            {account}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label className="space-y-2">
+                      <span className="text-xs text-muted-foreground">类型</span>
+                      <Select
+                        value={aiDraftType}
+                        onChange={(event) => {
+                          const nextType = normalizeTransactionType(
+                            event.currentTarget.value,
+                          );
+                          setAiDraft((current) => ({
+                            ...current,
+                            transactionType: nextType,
+                            category:
+                              categories.find((item) => item.kind === nextType)?.name ?? "",
+                          }));
+                        }}
+                      >
+                        <option value="expense">支出</option>
+                        <option value="income">收入</option>
+                      </Select>
+                    </label>
+                    <label className="space-y-2">
+                      <span className="text-xs text-muted-foreground">分类</span>
+                      <Select
+                        value={aiDraft.category}
+                        onChange={(event) => {
+                          const nextCategory = event.currentTarget.value;
+                          setAiDraft((current) => ({
+                            ...current,
+                            category: nextCategory,
+                          }));
+                        }}
+                      >
+                        <option value="">请选择分类</option>
+                        {aiDraftCategories.map((category) => (
+                          <option key={category.id} value={category.name}>
+                            {category.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  </div>
+                </div>
+                <p className="mt-1">
+                  来源：{aiSuggestion.provider} / {aiSuggestion.model}
+                </p>
+                <p className="mt-1">置信度：{Math.round(aiSuggestion.confidence * 100)}%</p>
+                {aiSuggestion.fallbackReason ? (
+                  <p className="mt-1 text-amber-700">
+                    回退原因：{aiSuggestion.fallbackReason}
+                  </p>
+                ) : null}
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button
+                    disabled={aiLoading}
+                    onClick={() => void handleDirectAddFromSuggestion()}
+                    type="button"
+                  >
+                    直接新增记录
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={applySuggestionToDialog}
+                    type="button"
+                  >
+                    弹窗修改后新增
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="mt-3 text-muted-foreground">
+              识别后会显示金额、分类和标题建议。
+              </p>
+            )}
+          </div>
+        </div>
+      </Card>
+
       <Card>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -111,10 +418,13 @@ export function TransactionPage() {
             <div className="text-sm text-muted-foreground">
               共 {filteredTransactions.length} / {transactions.length} 条
             </div>
-            <TransactionDialog
-              categories={categories}
+              <TransactionDialog
+              categories={safeCategories}
+              accountOptions={accountOptions}
               defaultAccount={localPreferences.defaultAccount}
               description="在这里快速录入新交易。按 Enter 可以直接保存。"
+              draftValues={toDialogDraft(aiDraft)}
+              draftVersion={aiDraftVersion}
               loading={loading}
               openSignal={addDialogOpenSignal}
               submitLabel="保存交易"
@@ -161,7 +471,8 @@ export function TransactionPage() {
         }}
         onEdit={(transaction) => (
           <TransactionDialog
-            categories={categories}
+            categories={safeCategories}
+            accountOptions={accountOptions}
             description="更新名称、金额、分类、账户和时间。"
             initialTransaction={transaction}
             loading={loading}
@@ -205,4 +516,71 @@ export function TransactionPage() {
       </Card>
     </div>
   );
+}
+
+function normalizeAccountValue(
+  value: string | undefined | null,
+  accountOptions: string[],
+  defaultAccount: string,
+) {
+  if (value && accountOptions.includes(value)) {
+    return value;
+  }
+  if (accountOptions.includes(defaultAccount)) {
+    return defaultAccount;
+  }
+  return accountOptions[0] ?? "现金";
+}
+
+function normalizeTransactionType(
+  value: string | undefined | null,
+): DraftTransactionType {
+  return value === "income" ? "income" : "expense";
+}
+
+function toDialogDraft(draft: AiDraftState): Partial<TransactionInput> | undefined {
+  const amount = Number(draft.amount);
+
+  return {
+    title: draft.title || undefined,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+    category: draft.category || undefined,
+    account: draft.account || undefined,
+    transactionType: draft.transactionType,
+    notes: draft.notes || null,
+    date: draft.date || undefined,
+  };
+}
+
+function sanitizeCategories(value: unknown): Category[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter((item): item is Category => {
+    if (!item || typeof item !== "object") {
+      return false;
+    }
+
+    const candidate = item as Partial<Category>;
+    return (
+      typeof candidate.id === "number" &&
+      typeof candidate.name === "string" &&
+      typeof candidate.kind === "string"
+    );
+  });
+}
+
+function sanitizeAccountOptions(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return ["现金", "银行卡", "微信", "支付宝"];
+  }
+
+  const normalized = value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item, index, array) => item.length > 0 && array.indexOf(item) === index);
+
+  return normalized.length > 0
+    ? normalized
+    : ["现金", "银行卡", "微信", "支付宝"];
 }

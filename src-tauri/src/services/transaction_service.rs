@@ -28,8 +28,16 @@ impl TransactionService {
         self.repo.get_all()
     }
 
+    pub fn get_all_transactions_including_deleted(&self) -> AppResult<Vec<Transaction>> {
+        self.repo.get_all_including_deleted()
+    }
+
     pub fn delete_transaction(&self, id: i64) -> AppResult<()> {
         self.repo.delete(id)
+    }
+
+    pub fn upsert_synced_transaction(&self, transaction: &Transaction) -> AppResult<()> {
+        self.repo.upsert_sync_record(transaction)
     }
 }
 

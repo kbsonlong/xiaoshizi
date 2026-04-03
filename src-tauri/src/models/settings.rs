@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct CloudSyncConfig {
     pub enabled: bool,
     pub provider_name: String,
@@ -15,11 +15,38 @@ pub struct CloudSyncConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct LocalPreferences {
     pub default_account: String,
     pub default_page_size: u32,
     pub auto_open_add_dialog: bool,
+    pub account_options: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CloudAiConfig {
+    pub enabled: bool,
+    pub provider_name: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub timeout_seconds: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LocalAiConfig {
+    pub enabled: bool,
+    pub model_name: String,
+    pub model_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiSettings {
+    pub cloud: CloudAiConfig,
+    pub local: LocalAiConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,10 +62,14 @@ pub struct CloudSyncStatus {
 pub struct CloudConfigTestResult {
     pub success: bool,
     pub message: String,
+    pub can_read: bool,
+    pub can_write: bool,
+    pub read_message: String,
+    pub write_message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct SyncActivity {
     pub last_synced_at: Option<String>,
     pub last_sync_path: Option<String>,
@@ -47,9 +78,10 @@ pub struct SyncActivity {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct SettingsBundle {
     pub cloud_sync: CloudSyncConfig,
+    pub ai: AiSettings,
     pub local_preferences: LocalPreferences,
     pub cloud_status: CloudSyncStatus,
     pub sync_activity: SyncActivity,
@@ -77,8 +109,61 @@ impl Default for LocalPreferences {
             default_account: "现金".into(),
             default_page_size: 10,
             auto_open_add_dialog: false,
+            account_options: default_account_options(),
         }
     }
+}
+
+impl Default for CloudAiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider_name: "OpenAI Compatible".into(),
+            base_url: "https://api.openai.com/v1".into(),
+            api_key: String::new(),
+            model: "gpt-4o-mini".into(),
+            timeout_seconds: 20,
+        }
+    }
+}
+
+impl Default for LocalAiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            model_name: "minilm-classifier".into(),
+            model_path: "models/onnx/nlp/minilm-classifier.onnx".into(),
+        }
+    }
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            cloud: CloudAiConfig::default(),
+            local: LocalAiConfig::default(),
+        }
+    }
+}
+
+impl Default for SettingsBundle {
+    fn default() -> Self {
+        Self {
+            cloud_sync: CloudSyncConfig::default(),
+            ai: AiSettings::default(),
+            local_preferences: LocalPreferences::default(),
+            cloud_status: CloudSyncStatus {
+                configured: false,
+                enabled: false,
+                message: "尚未配置云同步".into(),
+            },
+            sync_activity: SyncActivity::default(),
+        }
+    }
+}
+
+fn default_account_options() -> Vec<String> {
+    vec!["现金".into(), "银行卡".into(), "微信".into(), "支付宝".into()]
 }
 
 impl Default for SyncActivity {

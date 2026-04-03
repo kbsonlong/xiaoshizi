@@ -1,7 +1,8 @@
 use tauri::State;
 
 use crate::models::settings::{
-    CloudConfigTestResult, CloudSyncConfig, LocalPreferences, SettingsBundle,
+    AiSettings, CloudConfigTestResult, CloudSyncConfig, LocalPreferences,
+    SettingsBundle,
 };
 use crate::AppState;
 
@@ -36,6 +37,17 @@ pub fn save_local_preferences(
 }
 
 #[tauri::command]
+pub fn save_ai_settings(
+    settings: AiSettings,
+    state: State<'_, AppState>,
+) -> Result<SettingsBundle, String> {
+    state
+        .settings_service
+        .save_ai_settings(settings)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn test_cloud_sync_config(
     config: CloudSyncConfig,
     state: State<'_, AppState>,
@@ -50,7 +62,7 @@ pub fn test_cloud_sync_config(
 pub fn run_cloud_sync(state: State<'_, AppState>) -> Result<SettingsBundle, String> {
     let transactions = state
         .transaction_service
-        .get_all_transactions()
+        .get_all_transactions_including_deleted()
         .map_err(|error| error.to_string())?;
 
     state

@@ -743,15 +743,321 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
 **时间**: Week 6-7 (7-10天)
 **目标**: 实现 AI 能力
 
-### 9.1 ONNX Runtime
+### 9.1 开发时间线
 
-#### Task 4.1: 集成 ONNX
+#### Week 6: Day 1-2 - NLP 模型集成
+- [ ] 下载并转换 MiniLM-L6 分类模型 (25MB)
+- [ ] 实现 NLP Engine 基础框架
+- [ ] 实现交易分类功能
+- [ ] 编写单元测试
+
+**交付**: 基础智能记账功能 (交易分类)
+
+#### Week 6: Day 3-4 - OCR 模型集成
+- [ ] 下载并转换 PaddleOCR 模型 (20MB)
+- [ ] 实现 OCR Engine 基础框架
+- [ ] 实现文字检测和识别
+- [ ] 实现票据结构化提取
+
+**交付**: 小票扫描功能 (OCR 识别)
+
+#### Week 6: Day 5 - 混合策略实现
+- [ ] 实现本地/云端切换逻辑
+- [ ] 实现模型加载和缓存
+- [ ] 实现降级策略
+
+**交付**: 混合 AI 引擎
+
+#### Week 7: Day 1-3 - 高级 AI 功能
+- [ ] 实现 NER 信息提取模型 (可选)
+- [ ] 实现意图识别模型 (可选)
+- [ ] 实现智能商家识别
+- [ ] 实现智能金额提取
+
+**交付**: 完整 AI 功能套件
+
+#### Week 7: Day 4-5 - 用户界面集成
+- [ ] 拍照/选图界面
+- [ ] AI 进度提示
+- [ ] 识别结果确认界面
+- [ ] 模型管理界面 (下载/更新)
+
+**交付**: AI 功能用户界面
+
+---
+
+### 9.2 本地 AI 模型选型
+
+#### 9.2.1 NLP 模型推荐 (智能记账)
+
+| 模型 | 大小 | 速度 | 准确率 | 中文支持 | 推荐场景 |
+|------|------|------|--------|----------|----------|
+| **MiniLM-L6-H384** | 25MB | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ✅ | **交易分类 (首选)** |
+| **DistilBERT-base** | 80MB | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ | ✅ | 高精度分类 |
+| **BERT-tiny-chinese** | 60MB | ⭐⭐⭐⭐ | ⭐⭐⭐ | ✅ | 信息提取 (NER) |
+| **albert-base-chinese** | 45MB | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ✅ | 意图识别 |
+
+**推荐组合方案**:
+- **主模型**: MiniLM-L6-H384 (25MB) - 交易分类，速度快
+- **辅助模型**: BERT-tiny-chinese (60MB) - 信息提取
+- **可选模型**: albert-base-chinese (45MB) - 高级功能
+
+**部署策略**:
+1. **首次启动**: 下载 MiniLM-L6 (25MB) 用于基础分类
+2. **高级功能**: 用户可选择性下载其他模型
+3. **总大小**: 基础版 ~25MB，完整版 ~130MB
+4. **降级方案**: 本地模型失败时，调用云端 API
+
+**模型下载与转换**:
+```bash
+# 模型导出脚本
+pip install onnxruntime transformers optimum
+
+# 导出 MiniLM 分类模型
+python - <<'EOF'
+from transformers import AutoModelForSequenceClassification
+from optimum.onnxruntime import ORTModelForSequenceClassification
+
+model = ORTModelForSequenceClassification.from_pretrained(
+    "microsoft/MiniLM-L6-H384-uncased",
+    export=True
+)
+model.save_pretrained("src-tauri/models/onnx/minilm-classifier")
+EOF
+
+# 量化模型 (减小体积)
+onnxruntime.quantization.quantize_dynamic(
+    "models/onnx/minilm-classifier.onnx",
+    "models/onnx/minilm-classifier-quant.onnx",
+    weight_type=QuantType.QUInt8
+)
+```
+
+#### 9.2.2 OCR 模型推荐 (票据扫描)
+
+| 模型 | 大小 | 速度 | 准确率 | 中文支持 | 推荐场景 |
+|------|------|------|--------|----------|----------|
+| **PaddleOCR Lite** | 20MB | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ✅ | **首选 (综合最佳)** |
+| **DB-Net + CRNN** | 23MB | ⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ✅ | 可定制性强 |
+| **CRAFT + SVTR** | 37MB | ⭐⭐⭐ | ⭐⭐⭐⭐⭐ | ✅ | 高精度需求 |
+| **MMOCR Mobile** | 18MB | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ | ✅ | 移动端优化 |
+
+**推荐组合方案**:
+- **首选**: PaddleOCR Lite (20MB) - 检测+识别一体化
+- **备选**: DB-Net (8MB) + CRNN (12MB) - 可定制性强
+- **高精度**: CRAFT + SVTR (37MB) - 复杂票据使用
+
+**性能预期**:
+- **文字检测**: <200ms
+- **文字识别**: <50ms/行
+- **总耗时**: <500ms/张小票
+
+**模型下载与转换**:
+```bash
+# PaddleOCR ONNX 模型获取
+wget https://paddleocr.bj.bcebos.com/PP-OCRv3/chinese/ch_PP-OCRv3_det_slim_infer.tar
+wget https://paddleocr.bj.bcebos.com/PP-OCRv3/chinese/ch_PP-OCRv3_rec_slim_infer.tar
+
+# 转换为 ONNX
+pip install paddle2onnx
+
+python scripts/convert_paddleocr_to_onnx.py
+```
+
+```python
+# scripts/convert_paddleocr_to_onnx.py
+from paddle2onnx.command import convert
+
+# 转换检测模型
+convert(
+    model_dir="ch_PP-OCRv3_det_slim_infer",
+    save_file="src-tauri/models/onnx/ppocr_v3_det.onnx",
+    opset_version=11,
+)
+
+# 转换识别模型
+convert(
+    model_dir="ch_PP-OCRv3_rec_slim_infer",
+    save_file="src-tauri/models/onnx/ppocr_v3_rec.onnx",
+    opset_version=11,
+)
+```
+
+#### 9.2.3 模型文件结构
+
+```
+src-tauri/models/onnx/
+├── nlp/
+│   ├── minilm-classifier.onnx           # 25MB - 交易分类
+│   ├── bert-tiny-ner.onnx               # 60MB - 信息提取
+│   └── albert-intent.onnx               # 45MB - 意图识别
+├── ocr/
+│   ├── ppocr_v3_det.onnx                # 8MB  - 文字检测
+│   ├── ppocr_v3_rec.onnx                # 12MB - 文字识别
+│   └── ppocr_v3_quant.onnx              # 20MB - 量化版本
+└── README.md
+```
+
+#### 9.2.4 Rust 集成实现
+
+**文件**: `src-tauri/src/ai/mod.rs`
+
+```rust
+use ort::{Environment, Session};
+use anyhow::Result;
+
+pub struct AIModelManager {
+    // NLP 模型
+    pub classification_model: Option<Session>,  // MiniLM-L6
+    pub ner_model: Option<Session>,             // BERT-tiny
+    pub intent_model: Option<Session>,          // albert-base
+
+    // OCR 模型
+    pub ocr_detector: Option<Session>,          // DB-Net
+    pub ocr_recognizer: Option<Session>,        // CRNN
+}
+
+impl AIModelManager {
+    pub async fn new() -> Result<Self> {
+        let env = Environment::builder()
+            .with_name("XiaoShiZiAI")
+            .build()?;
+
+        // 基础模型: MiniLM 分类器 (首次启动必需)
+        let classification_model = Some(
+            Session::builder(&env)?
+                .with_model_from_file("models/onnx/nlp/minilm-classifier.onnx")?
+        );
+
+        // 可选模型: 按需加载
+        let ner_model = Self::load_optional_model(&env, "models/onnx/nlp/bert-tiny-ner.onnx").await?;
+        let intent_model = Self::load_optional_model(&env, "models/onnx/nlp/albert-intent.onnx").await?;
+
+        // OCR 模型
+        let ocr_detector = Some(
+            Session::builder(&env)?
+                .with_model_from_file("models/onnx/ocr/ppocr_v3_det.onnx")?
+        );
+        let ocr_recognizer = Some(
+            Session::builder(&env)?
+                .with_model_from_file("models/onnx/ocr/ppocr_v3_rec.onnx")?
+        );
+
+        Ok(Self {
+            classification_model,
+            ner_model,
+            intent_model,
+            ocr_detector,
+            ocr_recognizer,
+        })
+    }
+
+    async fn load_optional_model(env: &Environment, path: &str) -> Result<Option<Session>> {
+        match std::path::Path::new(path).exists() {
+            true => Ok(Some(Session::builder(env)?.with_model_from_file(path)?)),
+            false => Ok(None),
+        }
+    }
+}
+```
+
+#### 9.2.5 混合策略实现
+
+**文件**: `src-tauri/src/ai/hybrid_strategy.rs`
+
+```rust
+use reqwest::Client;
+use anyhow::Result;
+
+pub enum AIInferenceEngine {
+    Local(AIModelManager),
+    Cloud(Client),
+}
+
+impl AIInferenceEngine {
+    pub async fn classify_transaction(&self, text: &str) -> Result<String> {
+        match self {
+            // 优先: 本地 ONNX 模型
+            AIInferenceEngine::Local(manager) => {
+                if let Some(model) = &manager.classification_model {
+                    match self.local_classify(model, text).await {
+                        Ok(result) => return Ok(result),
+                        Err(e) => {
+                            tracing::warn!("Local inference failed: {}, falling back to cloud", e);
+                            // 降级到云端 API
+                        }
+                    }
+                }
+            }
+            // 降级: 云端 API
+            AIInferenceEngine::Cloud(client) => {
+                return self.cloud_classify(client, text).await;
+            }
+        }
+
+        Err(anyhow::anyhow!("All inference methods failed"))
+    }
+
+    async fn local_classify(&self, model: &Session, text: &str) -> Result<String> {
+        // ONNX 推理实现
+        // ... 使用 ort 库进行推理
+        Ok("餐饮".to_string())
+    }
+
+    async fn cloud_classify(&self, client: &Client, text: &str) -> Result<String> {
+        // 云端 API 调用
+        let resp = client
+            .post("https://api.xiaoshizhi.ai/classify")
+            .json(&serde_json::json!({ "text": text }))
+            .send()
+            .await?;
+
+        Ok(resp.json().await?)
+    }
+}
+```
+
+---
+
+### 9.3 ONNX Runtime - 本地与云端模型支持
 
 **文件**: `src-tauri/Cargo.toml`
 
 ```toml
 [dependencies]
 ort = "1.0"
+reqwest = { version = "0.11", features = ["json"] }
+```
+
+**ONNX 模型支持策略**:
+
+| 模型类型 | 支持方式 | 适用场景 | 优势 |
+|---------|---------|---------|------|
+| **本地 ONNX** | ort (ONNX Runtime) | 离线推理、隐私敏感 | 响应快、无网络依赖、隐私安全 |
+| **云端 API** | reqwest (HTTP) | 复杂模型、大算力需求 | 准确率高、模型更新快 |
+
+**混合策略**:
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    AI 模型选择策略                          │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  智能记账 (NLP)                                             │
+│  ├─ 优先: 本地 ONNX 模型 (轻量级 NLP 模型)                  │
+│  ├─ 降级: 云端 API (本地失败时)                             │
+│  └─ 原因: 隐私敏感、响应快                                  │
+│                                                             │
+│  OCR 识别                                                   │
+│  ├─ 优先: 本地 ONNX 模型 (轻量级 OCR 模型)                 │
+│  ├─ 降级: 云端 API (复杂场景)                              │
+│  └─ 原因: 隐私敏感、离线可用                               │
+│                                                             │
+│  智能分类                                                 │
+│  ├─ 优先: 规则引擎 (本地)                                  │
+│  ├─ 降级: 云端 ML API                                       │
+│  └─ 原因: 简单场景无需 AI                                   │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -798,13 +1104,18 @@ impl NLPEngine {
 
 ---
 
-### 9.2 交付物
+### 9.4 交付物
 
-| 交付物 | 说明 |
-|--------|------|
-| NLP Engine | 智能记账 |
-| OCR Engine | 发票识别 |
-| Tauri Commands | AI API |
+| 交付物 | 说明 | 模型大小 |
+|--------|------|---------|
+| **NLP Engine** | 智能记账 (交易分类) | 25MB (基础) |
+| **OCR Engine** | 小票扫描 (文字识别) | 20MB |
+| **混合策略** | 本地 ONNX + 云端 API 降级 | - |
+| **AI Commands** | Tauri API 接口 | - |
+| **可选模型** | NER 信息提取 + 意图识别 | +105MB |
+| **模型管理** | 下载、更新、缓存系统 | - |
+
+**总大小**: 基础版 45MB，完整版 150MB
 
 ---
 

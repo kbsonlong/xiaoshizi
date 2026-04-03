@@ -9,7 +9,7 @@ export function Select({
   return (
     <select
       className={cn(
-        "w-full rounded-2xl border bg-white/90 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20",
+        "h-11 w-full appearance-none rounded-2xl border border-border bg-white/90 bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236b7280' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E\")] bg-[length:18px_18px] bg-[right_14px_center] bg-no-repeat px-4 pr-10 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20",
         className,
       )}
       {...props}

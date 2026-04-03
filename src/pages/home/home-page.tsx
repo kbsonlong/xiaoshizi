@@ -36,6 +36,7 @@ export function HomePage() {
           </p>
           <div className="mt-6">
             <TransactionDialog
+              accountOptions={localPreferences.accountOptions}
               categories={categories}
               defaultAccount={localPreferences.defaultAccount}
               description="继续完善本地数据录入，后续会在此基础上衔接云同步和 AI。"

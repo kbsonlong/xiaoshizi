@@ -7,6 +7,7 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
         "
         CREATE TABLE IF NOT EXISTS transactions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT UNIQUE,
             title TEXT NOT NULL,
             amount REAL NOT NULL,
             date TEXT NOT NULL,
@@ -15,7 +16,9 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
             transaction_type TEXT NOT NULL,
             notes TEXT,
             synced INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            updated_at TEXT,
+            deleted_at TEXT
         );
 
         CREATE TABLE IF NOT EXISTS categories (
@@ -32,6 +35,20 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
             updated_at TEXT NOT NULL
         );
         ",
+    )?;
+
+    ensure_transaction_columns(conn)?;
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_uid ON transactions(uid)",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE transactions SET uid = COALESCE(uid, printf('legacy-%d', id)) WHERE uid IS NULL OR uid = ''",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE transactions SET updated_at = COALESCE(updated_at, created_at) WHERE updated_at IS NULL OR updated_at = ''",
+        [],
     )?;
 
     let category_count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))?;
@@ -52,6 +69,25 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
                 (name, kind, color, now.as_str()),
             )?;
         }
+    }
+
+    Ok(())
+}
+
+fn ensure_transaction_columns(conn: &Connection) -> AppResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(transactions)")?;
+    let columns = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !columns.iter().any(|column| column == "uid") {
+        conn.execute("ALTER TABLE transactions ADD COLUMN uid TEXT", [])?;
+    }
+    if !columns.iter().any(|column| column == "updated_at") {
+        conn.execute("ALTER TABLE transactions ADD COLUMN updated_at TEXT", [])?;
+    }
+    if !columns.iter().any(|column| column == "deleted_at") {
+        conn.execute("ALTER TABLE transactions ADD COLUMN deleted_at TEXT", [])?;
     }
 
     Ok(())

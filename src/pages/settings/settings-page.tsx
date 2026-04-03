@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react";
-import { format } from "date-fns";
+import { useEffect } from "react";
+import { format, isValid } from "date-fns";
+import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useSettingsStore } from "@/lib/store/settings-store";
-import type { CloudSyncConfig, LocalPreferences } from "@/types";
+import type { AiSettings, CloudSyncConfig, LocalPreferences } from "@/types";
 
 export function SettingsPage() {
   const {
     cloudSync,
+    ai,
     cloudStatus,
     syncActivity,
     localPreferences,
@@ -19,25 +21,36 @@ export function SettingsPage() {
     testResult,
     fetchSettings,
     saveCloudSettings,
+    saveAiSettings,
     savePreferences,
     syncNow,
     testCloudSettings,
   } = useSettingsStore();
-  const [cloudForm, setCloudForm] = useState<CloudSyncConfig>(cloudSync);
-  const [preferenceForm, setPreferenceForm] =
-    useState<LocalPreferences>(localPreferences);
+  const cloudForm = useForm<CloudSyncConfig>({
+    defaultValues: cloudSync,
+  });
+  const preferenceForm = useForm<LocalPreferences>({
+    defaultValues: localPreferences,
+  });
+  const aiForm = useForm<AiSettings>({
+    defaultValues: ai,
+  });
 
   useEffect(() => {
     void fetchSettings();
   }, [fetchSettings]);
 
   useEffect(() => {
-    setCloudForm(cloudSync);
-  }, [cloudSync]);
+    cloudForm.reset(cloudSync);
+  }, [cloudForm, cloudSync]);
 
   useEffect(() => {
-    setPreferenceForm(localPreferences);
-  }, [localPreferences]);
+    preferenceForm.reset(localPreferences);
+  }, [localPreferences, preferenceForm]);
+
+  useEffect(() => {
+    aiForm.reset(ai);
+  }, [ai, aiForm]);
 
   return (
     <div className="space-y-6">
@@ -53,11 +66,7 @@ export function SettingsPage() {
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           <StatusCard
             label="最近同步"
-            value={
-              syncActivity.lastSyncedAt
-                ? format(new Date(syncActivity.lastSyncedAt), "yyyy-MM-dd HH:mm")
-                : "未执行"
-            }
+            value={formatSyncDate(syncActivity.lastSyncedAt)}
           />
           <StatusCard
             label="同步结果"
@@ -87,9 +96,20 @@ export function SettingsPage() {
                 : "border border-amber-200 bg-amber-50 text-amber-700"
             }`}
           >
-            {testResult.message}
+            <p className="font-semibold">{testResult.message}</p>
+            <p className="mt-2">读取探测: {testResult.readMessage}</p>
+            <p className="mt-1">写入探测: {testResult.writeMessage}</p>
           </div>
         ) : null}
+        <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <p className="font-semibold">已保存凭证预览</p>
+          <p className="mt-2 text-muted-foreground">
+            Access Key: {maskAccessKey(cloudSync.accessKey)}
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Secret Key: {maskSecretKey(cloudSync.secretKey)}
+          </p>
+        </div>
       </Card>
 
       <Card>
@@ -102,115 +122,46 @@ export function SettingsPage() {
           </div>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input
-              checked={cloudForm.enabled}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  enabled: event.currentTarget.checked,
-                }))
-              }
+              {...cloudForm.register("enabled")}
               type="checkbox"
             />
             启用云同步
           </label>
         </div>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <form className="mt-6 grid gap-4 md:grid-cols-2">
           <Field label="服务名称">
-            <Input
-              value={cloudForm.providerName}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  providerName: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input {...cloudForm.register("providerName")} />
           </Field>
           <Field label="Endpoint">
             <Input
               placeholder="https://<account>.r2.cloudflarestorage.com"
-              value={cloudForm.endpoint}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  endpoint: event.currentTarget.value,
-                }))
-              }
+              {...cloudForm.register("endpoint")}
             />
           </Field>
           <Field label="Region">
-            <Input
-              value={cloudForm.region}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  region: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input {...cloudForm.register("region")} />
           </Field>
           <Field label="Bucket">
-            <Input
-              value={cloudForm.bucket}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  bucket: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input {...cloudForm.register("bucket")} />
           </Field>
           <Field label="Access Key">
-            <Input
-              value={cloudForm.accessKey}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  accessKey: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input {...cloudForm.register("accessKey")} />
           </Field>
           <Field label="Secret Key">
-            <Input
-              type="password"
-              value={cloudForm.secretKey}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  secretKey: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input type="password" {...cloudForm.register("secretKey")} />
           </Field>
           <Field label="Path Prefix">
-            <Input
-              value={cloudForm.pathPrefix}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  pathPrefix: event.currentTarget.value,
-                }))
-              }
-            />
+            <Input {...cloudForm.register("pathPrefix")} />
           </Field>
           <label className="space-y-2 text-sm font-medium">
             启动时自动尝试同步
-            <Select
-              value={cloudForm.autoSyncOnLaunch ? "true" : "false"}
-              onChange={(event) =>
-                setCloudForm((current) => ({
-                  ...current,
-                  autoSyncOnLaunch: event.currentTarget.value === "true",
-                }))
-              }
-            >
+            <Select {...cloudForm.register("autoSyncOnLaunch")}>
               <option value="false">否</option>
               <option value="true">是</option>
             </Select>
           </label>
-        </div>
+        </form>
 
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Button
@@ -224,17 +175,86 @@ export function SettingsPage() {
           <Button
             type="button"
             variant="secondary"
-            onClick={() => void testCloudSettings(cloudForm)}
+            onClick={() =>
+              void testCloudSettings(normalizeCloudConfig(cloudForm.getValues()))
+            }
             disabled={loading || saving}
           >
             测试配置
           </Button>
           <Button
             type="button"
-            onClick={() => void saveCloudSettings(cloudForm)}
+            onClick={() =>
+              void saveCloudSettings(normalizeCloudConfig(cloudForm.getValues()))
+            }
             disabled={loading || saving}
           >
             保存云同步设置
+          </Button>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">AI 配置</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              云端优先使用 OpenAI 兼容接口，调用失败或未配置时自动回退到本地轻量模型。
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              {...aiForm.register("cloud.enabled")}
+              type="checkbox"
+            />
+            启用云端 AI
+          </label>
+        </div>
+
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <Field label="云端服务名称">
+            <Input {...aiForm.register("cloud.providerName")} />
+          </Field>
+          <Field label="Base URL">
+            <Input
+              placeholder="https://api.openai.com/v1"
+              {...aiForm.register("cloud.baseUrl")}
+            />
+          </Field>
+          <Field label="API Key">
+            <Input type="password" {...aiForm.register("cloud.apiKey")} />
+          </Field>
+          <Field label="模型名称">
+            <Input {...aiForm.register("cloud.model")} />
+          </Field>
+          <Field label="超时时间（秒）">
+            <Input type="number" {...aiForm.register("cloud.timeoutSeconds")} />
+          </Field>
+          <div className="rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm text-muted-foreground">
+            <p className="font-semibold text-foreground">本地兜底模型</p>
+            <p className="mt-2">模型名: {ai.local.modelName}</p>
+            <p className="mt-1 break-all">模型路径: {ai.local.modelPath}</p>
+            <p className="mt-1">当前策略: 云端失败自动回退本地</p>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <p className="font-semibold">已保存 AI 凭证预览</p>
+          <p className="mt-2 text-muted-foreground">
+            Cloud API Key: {maskSecretKey(ai.cloud.apiKey)}
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Cloud Model: {ai.cloud.model || "未保存"}
+          </p>
+        </div>
+
+        <div className="mt-6 flex justify-end">
+          <Button
+            type="button"
+            onClick={() => void saveAiSettings(normalizeAiSettings(aiForm.getValues()))}
+            disabled={loading || saving}
+          >
+            保存 AI 设置
           </Button>
         </div>
       </Card>
@@ -245,45 +265,72 @@ export function SettingsPage() {
           这些选项只影响本机桌面端行为，不会上传到云端。
         </p>
 
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <Field label="默认账户">
-            <Input
-              value={preferenceForm.defaultAccount}
-              onChange={(event) =>
-                setPreferenceForm((current) => ({
-                  ...current,
-                  defaultAccount: event.currentTarget.value,
-                }))
-              }
-            />
-          </Field>
+        <form className="mt-6 grid gap-4 md:grid-cols-2">
+          <label className="space-y-2 text-sm font-medium">
+            默认账户
+            <Select {...preferenceForm.register("defaultAccount")}>
+              {watchAccountOptions(preferenceForm.watch("accountOptions")).map((account) => (
+                <option key={account} value={account}>
+                  {account}
+                </option>
+              ))}
+            </Select>
+          </label>
           <label className="space-y-2 text-sm font-medium">
             默认每页条数
-            <Select
-              value={String(preferenceForm.defaultPageSize)}
-              onChange={(event) =>
-                setPreferenceForm((current) => ({
-                  ...current,
-                  defaultPageSize: Number(event.currentTarget.value),
-                }))
-              }
-            >
+            <Select {...preferenceForm.register("defaultPageSize")}>
               <option value="10">10</option>
               <option value="20">20</option>
               <option value="50">50</option>
             </Select>
           </label>
+        </form>
+
+        <div className="mt-5 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold">账户选项</p>
+              <p className="mt-1 text-muted-foreground">
+                默认提供现金、银行卡、微信、支付宝，也支持你自己添加。
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => appendAccountOption(preferenceForm)}
+            >
+              新增账户
+            </Button>
+          </div>
+          <div className="mt-4 grid gap-3">
+            {watchAccountOptions(preferenceForm.watch("accountOptions")).map((account, index) => (
+              <div key={`${account}-${index}`} className="grid gap-3 md:grid-cols-[1fr_auto]">
+                <Input
+                  value={account}
+                  onChange={(event) =>
+                    updateAccountOption(
+                      preferenceForm,
+                      index,
+                      event.currentTarget.value,
+                    )
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => removeAccountOption(preferenceForm, index)}
+                  disabled={watchAccountOptions(preferenceForm.watch("accountOptions")).length <= 1}
+                >
+                  删除
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
 
         <label className="mt-5 flex items-center gap-2 text-sm font-medium">
           <input
-            checked={preferenceForm.autoOpenAddDialog}
-            onChange={(event) =>
-              setPreferenceForm((current) => ({
-                ...current,
-                autoOpenAddDialog: event.currentTarget.checked,
-              }))
-            }
+            {...preferenceForm.register("autoOpenAddDialog")}
             type="checkbox"
           />
           进入交易页时自动打开新增弹层
@@ -292,7 +339,9 @@ export function SettingsPage() {
         <div className="mt-6 flex justify-end">
           <Button
             type="button"
-            onClick={() => void savePreferences(preferenceForm)}
+            onClick={() =>
+              void savePreferences(normalizePreferences(preferenceForm.getValues()))
+            }
             disabled={loading || saving}
           >
             保存本地偏好
@@ -325,4 +374,131 @@ function StatusCard({ label, value }: { label: string; value: string }) {
       <p className="mt-2 break-all text-sm font-semibold">{value}</p>
     </div>
   );
+}
+
+function formatSyncDate(value: string | null) {
+  if (!value) {
+    return "未执行";
+  }
+
+  const date = new Date(value);
+  if (!isValid(date)) {
+    return "时间格式异常";
+  }
+
+  return format(date, "yyyy-MM-dd HH:mm");
+}
+
+function normalizeCloudConfig(
+  values: CloudSyncConfig & { autoSyncOnLaunch?: boolean | string },
+): CloudSyncConfig {
+  return {
+    ...values,
+    enabled: Boolean(values.enabled),
+    autoSyncOnLaunch: String(values.autoSyncOnLaunch) === "true",
+  };
+}
+
+function normalizePreferences(
+  values: LocalPreferences & { defaultPageSize?: number | string },
+): LocalPreferences {
+  const accountOptions = uniqueAccounts(values.accountOptions);
+  const defaultAccount = accountOptions.includes(values.defaultAccount)
+    ? values.defaultAccount
+    : accountOptions[0] ?? "现金";
+
+  return {
+    ...values,
+    defaultAccount,
+    defaultPageSize: Number(values.defaultPageSize) || 10,
+    autoOpenAddDialog: Boolean(values.autoOpenAddDialog),
+    accountOptions,
+  };
+}
+
+function normalizeAiSettings(
+  values: AiSettings & { cloud: AiSettings["cloud"] & { timeoutSeconds?: number | string } },
+): AiSettings {
+  return {
+    cloud: {
+      ...values.cloud,
+      enabled: Boolean(values.cloud.enabled),
+      timeoutSeconds: Number(values.cloud.timeoutSeconds) || 20,
+    },
+    local: {
+      ...values.local,
+      enabled: Boolean(values.local.enabled),
+    },
+  };
+}
+
+function maskAccessKey(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "未保存";
+  }
+  if (trimmed.length <= 8) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, 4)}...${trimmed.slice(-4)}`;
+}
+
+function maskSecretKey(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "未保存";
+  }
+  if (trimmed.length <= 10) {
+    return `${trimmed.slice(0, 2)}...${trimmed.slice(-2)}`;
+  }
+  return `${trimmed.slice(0, 4)}...${trimmed.slice(-6)}`;
+}
+
+function appendAccountOption(
+  form: ReturnType<typeof useForm<LocalPreferences>>,
+) {
+  const current = watchAccountOptions(form.getValues("accountOptions"));
+  const nextLabel = `自定义账户${current.length - 3}`;
+  form.setValue("accountOptions", [...current, nextLabel], {
+    shouldDirty: true,
+  });
+}
+
+function updateAccountOption(
+  form: ReturnType<typeof useForm<LocalPreferences>>,
+  index: number,
+  value: string,
+) {
+  const current = watchAccountOptions(form.getValues("accountOptions"));
+  current[index] = value;
+  form.setValue("accountOptions", [...current], { shouldDirty: true });
+}
+
+function removeAccountOption(
+  form: ReturnType<typeof useForm<LocalPreferences>>,
+  index: number,
+) {
+  const current = watchAccountOptions(form.getValues("accountOptions"));
+  const removed = current[index];
+  const next = current.filter((_, currentIndex) => currentIndex !== index);
+  const safeNext = next.length > 0 ? next : ["现金"];
+  form.setValue("accountOptions", safeNext, { shouldDirty: true });
+  if (form.getValues("defaultAccount") === removed) {
+    form.setValue("defaultAccount", safeNext[0], { shouldDirty: true });
+  }
+}
+
+function watchAccountOptions(value: string[] | undefined) {
+  return uniqueAccounts(value ?? ["现金", "银行卡", "微信", "支付宝"]);
+}
+
+function uniqueAccounts(values: string[]) {
+  const result: string[] = [];
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (trimmed && !result.includes(trimmed)) {
+      result.push(trimmed);
+    }
+  }
+  return result.length > 0 ? result : ["现金", "银行卡", "微信", "支付宝"];
 }

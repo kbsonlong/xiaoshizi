@@ -20,9 +20,12 @@ const formSchema = z.object({
 type FormValues = z.infer<typeof formSchema>;
 
 type TransactionFormProps = {
+  accountOptions?: string[];
   categories: Category[];
   loading: boolean;
   initialTransaction?: Transaction;
+  draftValues?: Partial<TransactionInput>;
+  draftVersion?: number;
   submitLabel: string;
   onSubmit: (input: TransactionInput) => Promise<void>;
   onCancel?: () => void;
@@ -36,9 +39,12 @@ function toDateInputValue(value?: string) {
 }
 
 export function TransactionForm({
+  accountOptions = ["现金", "银行卡", "微信", "支付宝"],
   categories,
   loading,
   initialTransaction,
+  draftValues,
+  draftVersion,
   submitLabel,
   onSubmit,
   onCancel,
@@ -58,6 +64,14 @@ export function TransactionForm({
   useEffect(() => {
     reset(getDefaultValues(initialTransaction, defaultAccount));
   }, [defaultAccount, initialTransaction, reset]);
+
+  useEffect(() => {
+    if (initialTransaction || !draftValues) {
+      return;
+    }
+
+    reset(getDefaultValues(undefined, defaultAccount, draftValues));
+  }, [defaultAccount, draftValues, draftVersion, initialTransaction, reset]);
 
   const transactionType = watch("transactionType");
   const visibleCategories = categories.filter(
@@ -112,7 +126,13 @@ export function TransactionForm({
 
         <label className="space-y-2 text-sm font-medium">
           账户
-          <Input placeholder="现金 / 招商银行" {...register("account")} />
+          <Select {...register("account")}>
+            {accountOptions.map((account) => (
+              <option key={account} value={account}>
+                {account}
+              </option>
+            ))}
+          </Select>
           {errors.account ? (
             <span className="text-xs text-red-500">{errors.account.message}</span>
           ) : null}
@@ -177,14 +197,16 @@ export function TransactionForm({
 function getDefaultValues(
   transaction?: Transaction,
   defaultAccount = "现金",
+  draftValues?: Partial<TransactionInput>,
 ): FormValues {
   return {
-    title: transaction?.title ?? "",
-    amount: transaction?.amount ?? 0,
-    category: transaction?.category ?? "",
-    account: transaction?.account ?? defaultAccount,
-    transactionType: transaction?.transactionType ?? "expense",
-    notes: transaction?.notes ?? "",
-    date: toDateInputValue(transaction?.date),
+    title: transaction?.title ?? draftValues?.title ?? "",
+    amount: transaction?.amount ?? draftValues?.amount ?? 0,
+    category: transaction?.category ?? draftValues?.category ?? "",
+    account: transaction?.account ?? draftValues?.account ?? defaultAccount,
+    transactionType:
+      transaction?.transactionType ?? draftValues?.transactionType ?? "expense",
+    notes: transaction?.notes ?? draftValues?.notes ?? "",
+    date: toDateInputValue(transaction?.date ?? draftValues?.date),
   };
 }
