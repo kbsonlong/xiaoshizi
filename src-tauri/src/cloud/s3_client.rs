@@ -1,3 +1,9 @@
+use anyhow::Context;
+use s3::bucket::Bucket;
+use s3::creds::Credentials;
+use s3::region::Region;
+use std::str::FromStr;
+
 use crate::models::settings::{CloudConfigTestResult, CloudSyncConfig};
 
 pub struct S3Client;
@@ -36,5 +42,40 @@ impl S3Client {
             success: true,
             message: "配置字段校验通过。后续接入真实同步后会在此基础上做远端连通性校验。".into(),
         }
+    }
+
+    pub fn upload_json_backup(
+        config: &CloudSyncConfig,
+        object_key: &str,
+        payload: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        let credentials = Credentials::new(
+            Some(&config.access_key),
+            Some(&config.secret_key),
+            None,
+            None,
+            None,
+        )?;
+
+        let region = if config.endpoint.contains("amazonaws.com") {
+            Region::from_str(&config.region)?
+        } else {
+            Region::Custom {
+                region: config.region.clone(),
+                endpoint: config.endpoint.clone(),
+            }
+        };
+
+        let bucket = Bucket::new(&config.bucket, region, credentials)
+            .context("failed to build S3 bucket client")?;
+        let response = bucket
+            .put_object(object_key, &payload)
+            .context("failed to upload backup object")?;
+
+        if !(200..300).contains(&response.status_code()) {
+            anyhow::bail!("upload failed with status {}", response.status_code());
+        }
+
+        Ok(())
     }
 }

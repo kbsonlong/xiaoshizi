@@ -45,3 +45,16 @@ pub fn test_cloud_sync_config(
         .test_cloud_sync_config(config)
         .map_err(|error| error.to_string())
 }
+
+#[tauri::command]
+pub fn run_cloud_sync(state: State<'_, AppState>) -> Result<SettingsBundle, String> {
+    let transactions = state
+        .transaction_service
+        .get_all_transactions()
+        .map_err(|error| error.to_string())?;
+
+    state
+        .settings_service
+        .run_cloud_sync(&transactions)
+        .map_err(|error| error.to_string())
+}

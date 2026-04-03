@@ -3,6 +3,7 @@ import { SummaryCards } from "@/components/transaction/summary-cards";
 import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import { TransactionList } from "@/components/transaction/transaction-list";
 import { Card } from "@/components/ui/card";
+import { useSettingsStore } from "@/lib/store/settings-store";
 import { useTransactionStore } from "@/lib/store/transaction-store";
 
 export function HomePage() {
@@ -15,10 +16,12 @@ export function HomePage() {
     deleteTransaction,
     fetchBootstrap,
   } = useTransactionStore();
+  const { fetchSettings, localPreferences } = useSettingsStore();
 
   useEffect(() => {
     void fetchBootstrap();
-  }, [fetchBootstrap]);
+    void fetchSettings();
+  }, [fetchBootstrap, fetchSettings]);
 
   return (
     <div className="space-y-6">
@@ -34,6 +37,7 @@ export function HomePage() {
           <div className="mt-6">
             <TransactionDialog
               categories={categories}
+              defaultAccount={localPreferences.defaultAccount}
               description="继续完善本地数据录入，后续会在此基础上衔接云同步和 AI。"
               loading={loading}
               submitLabel="保存交易"

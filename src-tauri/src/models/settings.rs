@@ -39,10 +39,20 @@ pub struct CloudConfigTestResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SyncActivity {
+    pub last_synced_at: Option<String>,
+    pub last_sync_path: Option<String>,
+    pub last_sync_message: String,
+    pub last_sync_success: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SettingsBundle {
     pub cloud_sync: CloudSyncConfig,
     pub local_preferences: LocalPreferences,
     pub cloud_status: CloudSyncStatus,
+    pub sync_activity: SyncActivity,
 }
 
 impl Default for CloudSyncConfig {
@@ -67,6 +77,17 @@ impl Default for LocalPreferences {
             default_account: "现金".into(),
             default_page_size: 10,
             auto_open_add_dialog: false,
+        }
+    }
+}
+
+impl Default for SyncActivity {
+    fn default() -> Self {
+        Self {
+            last_synced_at: None,
+            last_sync_path: None,
+            last_sync_message: "尚未执行云同步".into(),
+            last_sync_success: false,
         }
     }
 }

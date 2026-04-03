@@ -7,6 +7,7 @@ import {
 import { TransactionList } from "@/components/transaction/transaction-list";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
+import { useSettingsStore } from "@/lib/store/settings-store";
 import { useTransactionStore } from "@/lib/store/transaction-store";
 
 type SortField = "date" | "amount" | "title" | "category";
@@ -24,6 +25,7 @@ export function TransactionPage() {
     deleteTransaction,
     updateTransaction,
   } = useTransactionStore();
+  const { fetchSettings, localPreferences } = useSettingsStore();
   const [filters, setFilters] = useState<TransactionFiltersValue>({
     query: "",
     type: "all",
@@ -33,10 +35,22 @@ export function TransactionPage() {
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
+  const [addDialogOpenSignal, setAddDialogOpenSignal] = useState<number>(0);
 
   useEffect(() => {
     void fetchBootstrap();
-  }, [fetchBootstrap]);
+    void fetchSettings();
+  }, [fetchBootstrap, fetchSettings]);
+
+  useEffect(() => {
+    setPageSize(localPreferences.defaultPageSize);
+  }, [localPreferences.defaultPageSize]);
+
+  useEffect(() => {
+    if (localPreferences.autoOpenAddDialog) {
+      setAddDialogOpenSignal((value) => value + 1);
+    }
+  }, [localPreferences.autoOpenAddDialog]);
 
   const filteredTransactions = transactions.filter((transaction) => {
     const query = filters.query.trim().toLowerCase();
@@ -99,8 +113,10 @@ export function TransactionPage() {
             </div>
             <TransactionDialog
               categories={categories}
+              defaultAccount={localPreferences.defaultAccount}
               description="在这里快速录入新交易。按 Enter 可以直接保存。"
               loading={loading}
+              openSignal={addDialogOpenSignal}
               submitLabel="保存交易"
               title="新增交易"
               triggerLabel="新增交易"

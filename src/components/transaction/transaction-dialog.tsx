@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TransactionForm } from "@/components/transaction/transaction-form";
@@ -14,6 +14,8 @@ type TransactionDialogProps = {
   triggerVariant?: "primary" | "secondary" | "ghost";
   initialTransaction?: Transaction;
   onSubmit: (input: TransactionInput) => Promise<void>;
+  defaultAccount?: string;
+  openSignal?: number;
 };
 
 export function TransactionDialog({
@@ -26,8 +28,21 @@ export function TransactionDialog({
   triggerVariant = "primary",
   initialTransaction,
   onSubmit,
+  defaultAccount,
+  openSignal,
 }: TransactionDialogProps) {
   const [open, setOpen] = useState(false);
+  const lastOpenSignalRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (
+      typeof openSignal === "number" &&
+      openSignal !== lastOpenSignalRef.current
+    ) {
+      lastOpenSignalRef.current = openSignal;
+      setOpen(true);
+    }
+  }, [openSignal]);
 
   return (
     <>
@@ -53,6 +68,7 @@ export function TransactionDialog({
             <div className="mt-6">
               <TransactionForm
                 categories={categories}
+                defaultAccount={defaultAccount}
                 initialTransaction={initialTransaction}
                 loading={loading}
                 submitLabel={submitLabel}

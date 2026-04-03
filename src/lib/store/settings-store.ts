@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   getSettingsBundle,
+  runCloudSync,
   saveCloudSyncConfig,
   saveLocalPreferences,
   testCloudSyncConfig,
@@ -21,6 +22,7 @@ type SettingsStore = SettingsBundle & {
   saveCloudSettings: (config: CloudSyncConfig) => Promise<void>;
   savePreferences: (preferences: LocalPreferences) => Promise<void>;
   testCloudSettings: (config: CloudSyncConfig) => Promise<void>;
+  syncNow: () => Promise<void>;
 };
 
 const defaultBundle: SettingsBundle = {
@@ -44,6 +46,12 @@ const defaultBundle: SettingsBundle = {
     configured: false,
     enabled: false,
     message: "尚未配置云同步",
+  },
+  syncActivity: {
+    lastSyncedAt: null,
+    lastSyncPath: null,
+    lastSyncMessage: "尚未执行云同步",
+    lastSyncSuccess: false,
   },
 };
 
@@ -102,6 +110,19 @@ export const useSettingsStore = create<SettingsStore>((set) => ({
       set({
         saving: false,
         error: error instanceof Error ? error.message : "测试云同步配置失败",
+      });
+    }
+  },
+
+  syncNow: async () => {
+    set({ saving: true, error: null, testResult: null });
+    try {
+      const bundle = await runCloudSync();
+      set({ ...bundle, saving: false });
+    } catch (error) {
+      set({
+        saving: false,
+        error: error instanceof Error ? error.message : "执行云同步失败",
       });
     }
   },

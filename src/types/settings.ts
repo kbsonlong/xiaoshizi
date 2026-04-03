@@ -31,4 +31,12 @@ export type SettingsBundle = {
   cloudSync: CloudSyncConfig;
   localPreferences: LocalPreferences;
   cloudStatus: CloudSyncStatus;
+  syncActivity: SyncActivity;
+};
+
+export type SyncActivity = {
+  lastSyncedAt: string | null;
+  lastSyncPath: string | null;
+  lastSyncMessage: string;
+  lastSyncSuccess: boolean;
 };

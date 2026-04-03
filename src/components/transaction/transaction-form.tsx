@@ -26,6 +26,7 @@ type TransactionFormProps = {
   submitLabel: string;
   onSubmit: (input: TransactionInput) => Promise<void>;
   onCancel?: () => void;
+  defaultAccount?: string;
 };
 
 function toDateInputValue(value?: string) {
@@ -41,6 +42,7 @@ export function TransactionForm({
   submitLabel,
   onSubmit,
   onCancel,
+  defaultAccount,
 }: TransactionFormProps) {
   const {
     register,
@@ -50,12 +52,12 @@ export function TransactionForm({
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: getDefaultValues(initialTransaction),
+    defaultValues: getDefaultValues(initialTransaction, defaultAccount),
   });
 
   useEffect(() => {
-    reset(getDefaultValues(initialTransaction));
-  }, [initialTransaction, reset]);
+    reset(getDefaultValues(initialTransaction, defaultAccount));
+  }, [defaultAccount, initialTransaction, reset]);
 
   const transactionType = watch("transactionType");
   const visibleCategories = categories.filter(
@@ -172,12 +174,15 @@ export function TransactionForm({
   );
 }
 
-function getDefaultValues(transaction?: Transaction): FormValues {
+function getDefaultValues(
+  transaction?: Transaction,
+  defaultAccount = "现金",
+): FormValues {
   return {
     title: transaction?.title ?? "",
     amount: transaction?.amount ?? 0,
     category: transaction?.category ?? "",
-    account: transaction?.account ?? "现金",
+    account: transaction?.account ?? defaultAccount,
     transactionType: transaction?.transactionType ?? "expense",
     notes: transaction?.notes ?? "",
     date: toDateInputValue(transaction?.date),

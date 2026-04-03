@@ -21,3 +21,7 @@ export function saveLocalPreferences(preferences: LocalPreferences) {
 export function testCloudSyncConfig(config: CloudSyncConfig) {
   return invoke<CloudConfigTestResult>("test_cloud_sync_config", { config });
 }
+
+export function runCloudSync() {
+  return invoke<SettingsBundle>("run_cloud_sync");
+}

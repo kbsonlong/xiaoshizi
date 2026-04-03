@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,6 +11,7 @@ export function SettingsPage() {
   const {
     cloudSync,
     cloudStatus,
+    syncActivity,
     localPreferences,
     loading,
     saving,
@@ -18,6 +20,7 @@ export function SettingsPage() {
     fetchSettings,
     saveCloudSettings,
     savePreferences,
+    syncNow,
     testCloudSettings,
   } = useSettingsStore();
   const [cloudForm, setCloudForm] = useState<CloudSyncConfig>(cloudSync);
@@ -46,6 +49,30 @@ export function SettingsPage() {
         <div className="mt-5 rounded-2xl bg-secondary/60 px-4 py-4 text-sm">
           <p className="font-semibold">当前云同步状态</p>
           <p className="mt-2 text-muted-foreground">{cloudStatus.message}</p>
+        </div>
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <StatusCard
+            label="最近同步"
+            value={
+              syncActivity.lastSyncedAt
+                ? format(new Date(syncActivity.lastSyncedAt), "yyyy-MM-dd HH:mm")
+                : "未执行"
+            }
+          />
+          <StatusCard
+            label="同步结果"
+            value={syncActivity.lastSyncSuccess ? "成功" : "未完成"}
+          />
+          <StatusCard
+            label="最近对象路径"
+            value={syncActivity.lastSyncPath ?? "暂无"}
+          />
+        </div>
+        <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <p className="font-semibold">最近同步日志</p>
+          <p className="mt-2 text-muted-foreground">
+            {syncActivity.lastSyncMessage}
+          </p>
         </div>
         {error ? (
           <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
@@ -188,6 +215,14 @@ export function SettingsPage() {
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Button
             type="button"
+            variant="ghost"
+            onClick={() => void syncNow()}
+            disabled={loading || saving}
+          >
+            立即同步
+          </Button>
+          <Button
+            type="button"
             variant="secondary"
             onClick={() => void testCloudSettings(cloudForm)}
             disabled={loading || saving}
@@ -280,5 +315,14 @@ function Field({
       {label}
       {children}
     </label>
+  );
+}
+
+function StatusCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-border/70 bg-white/70 px-4 py-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-2 break-all text-sm font-semibold">{value}</p>
+    </div>
   );
 }
