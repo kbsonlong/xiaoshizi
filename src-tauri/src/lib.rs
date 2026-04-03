@@ -1,14 +1,59 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+mod ai;
+mod cloud;
+mod commands;
+mod database;
+mod error;
+mod models;
+mod repositories;
+mod services;
+
+use commands::ai::get_ai_status;
+use commands::cloud::get_cloud_status;
+use commands::transaction::{
+    create_transaction, delete_transaction, get_all_transactions, get_categories,
+    update_transaction,
+};
+use database::connection::Database;
+use services::category_service::CategoryService;
+use services::transaction_service::TransactionService;
+use tauri::Manager;
+
+pub struct AppState {
+    pub transaction_service: TransactionService,
+    pub category_service: CategoryService,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    tracing_subscriber::fmt().with_target(false).init();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .setup(|app| {
+            let db_path = app.path().app_local_data_dir()?.join("xiaoshizi.db");
+
+            if let Some(parent) = db_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+
+            let db = Database::new(db_path)?;
+
+            app.manage(AppState {
+                transaction_service: TransactionService::new(db.clone()),
+                category_service: CategoryService::new(db),
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            create_transaction,
+            get_all_transactions,
+            update_transaction,
+            delete_transaction,
+            get_categories,
+            get_cloud_status,
+            get_ai_status
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
