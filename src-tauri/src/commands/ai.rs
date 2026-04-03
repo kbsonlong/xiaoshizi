@@ -53,7 +53,7 @@ pub fn analyze_transaction_text(
 }
 
 #[tauri::command]
-pub fn analyze_transaction_image(
+pub async fn analyze_transaction_image(
     request: AiImageAnalyzeRequest,
     state: State<'_, AppState>,
 ) -> Result<AiTransactionSuggestion, String> {
@@ -69,14 +69,18 @@ pub fn analyze_transaction_image(
         .category_service
         .get_categories()
         .map_err(|error| format_error(&error))?;
+    let ai_service = state.ai_service.clone();
+    let default_account = preferences.default_account.clone();
 
-    state
-        .ai_service
-        .analyze_transaction_image(
+    tauri::async_runtime::spawn_blocking(move || {
+        ai_service.analyze_transaction_image(
             request,
             &settings,
             &categories,
-            &preferences.default_account,
+            &default_account,
         )
-        .map_err(|error| format_error(&error))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| format_error(&error))
 }

@@ -10,6 +10,7 @@ use crate::models::ai::{AiAnalyzeRequest, AiImageAnalyzeRequest, AiTransactionSu
 use crate::models::category::Category;
 use crate::models::settings::{AiSettings, CloudAiConfig, OcrModelStatus};
 
+#[derive(Clone)]
 pub struct AIService {
     ocr_engine: OcrEngine,
 }

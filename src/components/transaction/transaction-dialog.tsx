@@ -44,6 +44,7 @@ export function TransactionDialog({
   useEffect(() => {
     if (
       typeof openSignal === "number" &&
+      openSignal > 0 &&
       openSignal !== lastOpenSignalRef.current
     ) {
       lastOpenSignalRef.current = openSignal;

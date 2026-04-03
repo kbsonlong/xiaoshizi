@@ -166,7 +166,11 @@ export function TransactionForm({
 
       <label className="space-y-2 text-sm font-medium">
         备注
-        <Input placeholder="可选备注" {...register("notes")} />
+        <textarea
+          className="min-h-32 w-full rounded-2xl border border-border/70 bg-white/90 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/10"
+          placeholder="可选备注"
+          {...register("notes")}
+        />
       </label>
 
       <div className="flex flex-col gap-3 border-t border-border/70 pt-4 md:flex-row md:items-center md:justify-between">

@@ -74,6 +74,7 @@ export function TransactionPage() {
   const [aiDraftVersion, setAiDraftVersion] = useState(0);
   const [ocrFileName, setOcrFileName] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const previousAutoOpenRef = useRef(false);
   const safeCategories = sanitizeCategories(categories);
   const accountOptions = sanitizeAccountOptions(localPreferences.accountOptions);
 
@@ -87,9 +88,16 @@ export function TransactionPage() {
   }, [localPreferences.defaultPageSize]);
 
   useEffect(() => {
-    if (localPreferences.autoOpenAddDialog) {
+    const wasEnabled = previousAutoOpenRef.current;
+    const isEnabled = localPreferences.autoOpenAddDialog;
+
+    if (!isEnabled) {
+      setAddDialogOpenSignal(0);
+    } else if (!wasEnabled) {
       setAddDialogOpenSignal((value) => value + 1);
     }
+
+    previousAutoOpenRef.current = isEnabled;
   }, [localPreferences.autoOpenAddDialog]);
 
   useEffect(() => {
