@@ -16,12 +16,15 @@ const DOWNLOAD_BUFFER_SIZE: usize = 64 * 1024;
 const READY_MARKER: &str = ".nlp_models_ready.json";
 
 const CLASSIFIER_MODEL_FILE: &str = "minilm-classifier.onnx";
+const CLASSIFIER_MODEL_DATA_FILE: &str = "model.onnx_data";
 const CLASSIFIER_TOKENIZER_FILE: &str = "tokenizer.json";
 const OPTIONAL_NER_MODEL_FILE: &str = "bert-tiny-ner.onnx";
 const OPTIONAL_INTENT_MODEL_FILE: &str = "albert-intent.onnx";
 
 const CLASSIFIER_MODEL_URL: &str =
     "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx";
+const CLASSIFIER_MODEL_DATA_URL: &str =
+    "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx_data";
 const CLASSIFIER_TOKENIZER_URL: &str =
     "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/tokenizer.json";
 
@@ -147,6 +150,10 @@ impl NlpModelManager {
         self.models_dir.join(CLASSIFIER_TOKENIZER_FILE)
     }
 
+    pub fn classifier_model_data_path(&self) -> PathBuf {
+        self.models_dir.join(CLASSIFIER_MODEL_DATA_FILE)
+    }
+
     fn ner_model_path(&self) -> PathBuf {
         self.models_dir.join(OPTIONAL_NER_MODEL_FILE)
     }
@@ -158,6 +165,7 @@ impl NlpModelManager {
     fn base_assets_ready(&self) -> bool {
         self.models_dir.join(READY_MARKER).exists()
             && self.classifier_model_path().exists()
+            && self.classifier_model_data_path().exists()
             && self.tokenizer_path().exists()
     }
 
@@ -182,6 +190,11 @@ fn download_nlp_assets(models_dir: &Path, status: &Arc<Mutex<NlpModelStatus>>) -
             CLASSIFIER_MODEL_URL,
             models_dir.join(CLASSIFIER_MODEL_FILE),
             CLASSIFIER_MODEL_FILE,
+        ),
+        (
+            CLASSIFIER_MODEL_DATA_URL,
+            models_dir.join(CLASSIFIER_MODEL_DATA_FILE),
+            CLASSIFIER_MODEL_DATA_FILE,
         ),
         (
             CLASSIFIER_TOKENIZER_URL,
@@ -248,6 +261,7 @@ fn download_nlp_assets(models_dir: &Path, status: &Arc<Mutex<NlpModelStatus>>) -
         models_dir.join(READY_MARKER),
         serde_json::json!({
             "classifier": CLASSIFIER_MODEL_FILE,
+            "classifier_data": CLASSIFIER_MODEL_DATA_FILE,
             "tokenizer": CLASSIFIER_TOKENIZER_FILE,
             "optional_ner": OPTIONAL_NER_MODEL_FILE,
             "optional_intent": OPTIONAL_INTENT_MODEL_FILE,

@@ -526,7 +526,11 @@ fn extract_embedding(
         let (shape, values) = outputs[name.as_str()]
             .try_extract_tensor::<f32>()
             .map_err(|error| anyhow::anyhow!("读取 sentence_embedding 输出失败: {}", error))?;
-        let hidden = shape.num_elements() / shape[0];
+        let batch = shape_dim(shape[0], "sentence_embedding.batch")?;
+        if batch == 0 {
+            return Err(anyhow::anyhow!("sentence_embedding 输出 batch 维度为 0"));
+        }
+        let hidden = shape.num_elements() / batch;
         let row = values.iter().take(hidden).copied().collect::<Vec<_>>();
         return Ok(normalize_embedding(row));
     }
@@ -540,41 +544,67 @@ fn extract_embedding(
 
     match shape.len() {
         2 => {
-            let hidden = shape[1];
+            let hidden = shape_dim(shape[1], "embedding.hidden")?;
             let row = values.iter().take(hidden).copied().collect::<Vec<_>>();
             Ok(normalize_embedding(row))
         }
         3 => {
-            let seq_size = shape[1];
-            let hidden = shape[2];
-            let mut pooled = vec![0.0_f32; hidden];
-            let mut weight_sum = 0.0_f32;
-            let token_count = seq_size.min(attention_mask.len());
-
-            for token_index in 0..token_count {
-                let weight = if attention_mask[token_index] > 0 { 1.0 } else { 0.0 };
-                if weight == 0.0 {
-                    continue;
-                }
-                for hidden_index in 0..hidden {
-                    let offset = token_index * hidden + hidden_index;
-                    pooled[hidden_index] += values[offset] * weight;
-                }
-                weight_sum += weight;
-            }
-
-            if weight_sum <= f32::EPSILON {
-                return Err(anyhow::anyhow!("ONNX 输出 attention mask 无有效 token"));
-            }
-
-            for value in &mut pooled {
-                *value /= weight_sum;
-            }
-
+            let seq_size = shape_dim(shape[1], "embedding.sequence")?;
+            let hidden = shape_dim(shape[2], "embedding.hidden")?;
+            let pooled = mean_pool_last_hidden_state(values, seq_size, hidden, attention_mask)?;
             Ok(normalize_embedding(pooled))
         }
         other => Err(anyhow::anyhow!("不支持的 ONNX 输出维度: {}", other)),
     }
+}
+
+fn shape_dim(value: i64, label: &str) -> anyhow::Result<usize> {
+    usize::try_from(value)
+        .map_err(|_| anyhow::anyhow!("ONNX 输出维度 {} 非法: {}", label, value))
+}
+
+fn mean_pool_last_hidden_state(
+    values: &[f32],
+    seq_size: usize,
+    hidden: usize,
+    attention_mask: &[i64],
+) -> anyhow::Result<Vec<f32>> {
+    let expected = seq_size
+        .checked_mul(hidden)
+        .ok_or_else(|| anyhow::anyhow!("ONNX 输出维度过大，无法计算池化长度"))?;
+    if values.len() < expected {
+        return Err(anyhow::anyhow!(
+            "ONNX 输出张量长度不足: expected at least {}, got {}",
+            expected,
+            values.len()
+        ));
+    }
+
+    let mut pooled = vec![0.0_f32; hidden];
+    let mut weight_sum = 0.0_f32;
+    let token_count = seq_size.min(attention_mask.len());
+
+    for (token_index, mask) in attention_mask.iter().take(token_count).enumerate() {
+        if *mask <= 0 {
+            continue;
+        }
+        let row_start = token_index * hidden;
+        let row_end = row_start + hidden;
+        for (hidden_index, value) in values[row_start..row_end].iter().enumerate() {
+            pooled[hidden_index] += *value;
+        }
+        weight_sum += 1.0;
+    }
+
+    if weight_sum <= f32::EPSILON {
+        return Err(anyhow::anyhow!("ONNX 输出 attention mask 无有效 token"));
+    }
+
+    for value in &mut pooled {
+        *value /= weight_sum;
+    }
+
+    Ok(pooled)
 }
 
 fn normalize_embedding(mut embedding: Vec<f32>) -> Vec<f32> {
@@ -1035,6 +1065,16 @@ mod tests {
     use super::*;
     use crate::ai::nlp_model_manager::NlpModelManager;
     use chrono::Utc;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    const COMMUNITY_MINI_LM_MODEL_URL: &str =
+        "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx";
+    const COMMUNITY_MINI_LM_MODEL_DATA_URL: &str =
+        "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/onnx/model.onnx_data";
+    const COMMUNITY_MINI_LM_TOKENIZER_URL: &str =
+        "https://huggingface.co/onnx-community/all-MiniLM-L6-v2-ONNX/resolve/main/tokenizer.json";
 
     fn sample_categories() -> Vec<Category> {
         vec![
@@ -1087,6 +1127,142 @@ mod tests {
         NlpModelManager::new(std::env::temp_dir().join(unique))
     }
 
+    fn download_test_asset(url: &str, target: &Path) {
+        if target.exists() {
+            return;
+        }
+
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).expect("test asset dir should be created");
+        }
+
+        let temp_path = target.with_extension("download");
+        let output = Command::new("curl")
+            .arg("-L")
+            .arg("--fail")
+            .arg("--silent")
+            .arg("--show-error")
+            .arg("--output")
+            .arg(&temp_path)
+            .arg(url)
+            .output()
+            .unwrap_or_else(|error| panic!("failed to spawn curl for {}: {}", url, error));
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            panic!("curl download failed for {}: {}", url, stderr.trim());
+        }
+        fs::rename(&temp_path, target)
+            .unwrap_or_else(|error| panic!("failed to persist {}: {}", target.display(), error));
+    }
+
+    fn ensure_real_model_pair(
+        label: &str,
+        model_url: &str,
+        model_data_url: Option<&str>,
+        tokenizer_url: &str,
+    ) -> (PathBuf, PathBuf) {
+        let base_dir = std::env::temp_dir().join("xiaoshizi-nlp-e2e").join(label);
+        let model_path = base_dir.join("model.onnx");
+        let tokenizer_path = base_dir.join("tokenizer.json");
+        download_test_asset(model_url, &model_path);
+        if let Some(url) = model_data_url {
+            download_test_asset(url, &base_dir.join("model.onnx_data"));
+        }
+        download_test_asset(tokenizer_url, &tokenizer_path);
+        (model_path, tokenizer_path)
+    }
+
+    fn ensure_python_onnx_site_packages() -> PathBuf {
+        let site_packages = std::env::temp_dir().join("xiaoshizi-onnx-py");
+        if site_packages.join("onnx").exists() {
+            return site_packages;
+        }
+
+        fs::create_dir_all(&site_packages).expect("python site-packages dir should exist");
+        let output = Command::new("python3")
+            .arg("-m")
+            .arg("pip")
+            .arg("install")
+            .arg("--quiet")
+            .arg("--target")
+            .arg(&site_packages)
+            .arg("onnx==1.18.0")
+            .arg("numpy")
+            .output()
+            .expect("pip install for onnx should start");
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            panic!("failed to install python onnx tooling: {}", stderr.trim());
+        }
+
+        site_packages
+    }
+
+    fn ensure_sentence_embedding_fixture() -> PathBuf {
+        let base_dir = std::env::temp_dir()
+            .join("xiaoshizi-nlp-e2e")
+            .join("sentence-embedding-fixture");
+        let model_path = base_dir.join("model.onnx");
+        if model_path.exists() {
+            return model_path;
+        }
+
+        fs::create_dir_all(&base_dir).expect("fixture dir should exist");
+        let site_packages = ensure_python_onnx_site_packages();
+        let script = r#"
+import os
+import sys
+sys.path.insert(0, os.environ["PYTHONPATH"])
+
+import onnx
+from onnx import TensorProto, helper
+
+target = os.environ["FIXTURE_MODEL_PATH"]
+
+input_ids = helper.make_tensor_value_info("input_ids", TensorProto.INT64, [1, "seq"])
+attention_mask = helper.make_tensor_value_info("attention_mask", TensorProto.INT64, [1, "seq"])
+token_type_ids = helper.make_tensor_value_info("token_type_ids", TensorProto.INT64, [1, "seq"])
+sentence_embedding = helper.make_tensor_value_info("sentence_embedding", TensorProto.FLOAT, [1, 3])
+
+nodes = [
+    helper.make_node("Cast", ["input_ids"], ["input_ids_f"], to=TensorProto.FLOAT),
+    helper.make_node("Cast", ["attention_mask"], ["attention_mask_f"], to=TensorProto.FLOAT),
+    helper.make_node("Cast", ["token_type_ids"], ["token_type_ids_f"], to=TensorProto.FLOAT),
+    helper.make_node("ReduceMean", ["input_ids_f"], ["mean_ids"], axes=[1], keepdims=1),
+    helper.make_node("ReduceMean", ["attention_mask_f"], ["mean_mask"], axes=[1], keepdims=1),
+    helper.make_node("ReduceMean", ["token_type_ids_f"], ["mean_types"], axes=[1], keepdims=1),
+    helper.make_node("Concat", ["mean_ids", "mean_mask", "mean_types"], ["sentence_embedding"], axis=1),
+]
+
+graph = helper.make_graph(
+    nodes,
+    "sentence_embedding_fixture",
+    [input_ids, attention_mask, token_type_ids],
+    [sentence_embedding],
+)
+model = helper.make_model(
+    graph,
+    producer_name="xiaoshizi-test",
+    opset_imports=[helper.make_opsetid("", 13)],
+)
+onnx.checker.check_model(model)
+onnx.save(model, target)
+"#;
+        let output = Command::new("python3")
+            .arg("-c")
+            .arg(script)
+            .env("PYTHONPATH", &site_packages)
+            .env("FIXTURE_MODEL_PATH", &model_path)
+            .output()
+            .expect("python fixture generator should start");
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            panic!("failed to generate sentence_embedding fixture: {}", stderr.trim());
+        }
+
+        model_path
+    }
+
     #[test]
     fn extract_amount_prefers_receipt_total() {
         let parsed = ParsedReceipt::from_text(
@@ -1106,6 +1282,97 @@ mod tests {
         assert_eq!(
             build_title("商户：麦当劳\n订单号 1234567890\n合计 32.00", &parsed, Some("餐饮"), "expense"),
             "麦当劳"
+        );
+    }
+
+    #[test]
+    fn mean_pool_last_hidden_state_respects_attention_mask() {
+        let pooled = mean_pool_last_hidden_state(
+            &[
+                1.0, 2.0, 3.0,
+                5.0, 7.0, 11.0,
+                100.0, 100.0, 100.0,
+            ],
+            3,
+            3,
+            &[1, 1, 0],
+        )
+        .expect("pooling should succeed");
+
+        assert_eq!(pooled, vec![3.0, 4.5, 7.0]);
+    }
+
+    #[test]
+    fn mean_pool_last_hidden_state_rejects_empty_mask() {
+        let error = mean_pool_last_hidden_state(&[1.0, 2.0, 3.0, 4.0], 2, 2, &[0, 0])
+            .expect_err("pooling should fail when all tokens are masked");
+
+        assert!(error.to_string().contains("无有效 token"));
+    }
+
+    #[test]
+    #[ignore = "downloads real ONNX assets from Hugging Face"]
+    fn e2e_generated_sentence_embedding_fixture_runs() {
+        let (_, tokenizer_path) = ensure_real_model_pair(
+            "community-minilm",
+            COMMUNITY_MINI_LM_MODEL_URL,
+            Some(COMMUNITY_MINI_LM_MODEL_DATA_URL),
+            COMMUNITY_MINI_LM_TOKENIZER_URL,
+        );
+        let model_path = ensure_sentence_embedding_fixture();
+        let mut encoder =
+            OnnxTextEncoder::load(&model_path, &tokenizer_path).expect("fixture model should load");
+
+        assert!(
+            encoder
+                .output_names
+                .iter()
+                .any(|name| name.contains("sentence_embedding")),
+            "expected sentence_embedding output, got {:?}",
+            encoder.output_names
+        );
+
+        let embedding = encoder
+            .encode_one("美团外卖 黄焖鸡米饭 实付金额 25.80")
+            .expect("fixture inference should succeed");
+        let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
+
+        assert_eq!(embedding.len(), 3, "fixture embedding width should stay stable");
+        assert!(
+            (norm - 1.0).abs() < 1e-3,
+            "embedding should be normalized, got norm={}",
+            norm
+        );
+    }
+
+    #[test]
+    #[ignore = "downloads real ONNX assets from Hugging Face"]
+    fn e2e_real_community_minilm_last_hidden_state_model_runs() {
+        let (model_path, tokenizer_path) = ensure_real_model_pair(
+            "community-minilm",
+            COMMUNITY_MINI_LM_MODEL_URL,
+            Some(COMMUNITY_MINI_LM_MODEL_DATA_URL),
+            COMMUNITY_MINI_LM_TOKENIZER_URL,
+        );
+        let mut encoder =
+            OnnxTextEncoder::load(&model_path, &tokenizer_path).expect("community MiniLM should load");
+
+        assert!(
+            encoder.output_names.iter().any(|name| name == "last_hidden_state"),
+            "expected last_hidden_state output, got {:?}",
+            encoder.output_names
+        );
+
+        let embedding = encoder
+            .encode_one("美团外卖 黄焖鸡米饭 实付金额 25.80")
+            .expect("community MiniLM inference should succeed");
+        let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
+
+        assert!(!embedding.is_empty(), "embedding should not be empty");
+        assert!(
+            (norm - 1.0).abs() < 1e-3,
+            "embedding should be normalized, got norm={}",
+            norm
         );
     }
 
