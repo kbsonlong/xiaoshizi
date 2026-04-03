@@ -1,0 +1,47 @@
+use tauri::State;
+
+use crate::models::settings::{
+    CloudConfigTestResult, CloudSyncConfig, LocalPreferences, SettingsBundle,
+};
+use crate::AppState;
+
+#[tauri::command]
+pub fn get_settings_bundle(state: State<'_, AppState>) -> Result<SettingsBundle, String> {
+    state
+        .settings_service
+        .get_settings_bundle()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn save_cloud_sync_config(
+    config: CloudSyncConfig,
+    state: State<'_, AppState>,
+) -> Result<SettingsBundle, String> {
+    state
+        .settings_service
+        .save_cloud_sync_config(config)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn save_local_preferences(
+    preferences: LocalPreferences,
+    state: State<'_, AppState>,
+) -> Result<SettingsBundle, String> {
+    state
+        .settings_service
+        .save_local_preferences(preferences)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn test_cloud_sync_config(
+    config: CloudSyncConfig,
+    state: State<'_, AppState>,
+) -> Result<CloudConfigTestResult, String> {
+    state
+        .settings_service
+        .test_cloud_sync_config(config)
+        .map_err(|error| error.to_string())
+}

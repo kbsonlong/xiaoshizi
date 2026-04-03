@@ -4,6 +4,7 @@ import {
   deleteTransactionById,
   getAllTransactions,
   getCategories,
+  updateTransaction,
 } from "@/lib/api/transactions";
 import type { Category, Transaction, TransactionInput } from "@/types";
 
@@ -14,6 +15,7 @@ type TransactionStore = {
   error: string | null;
   fetchBootstrap: () => Promise<void>;
   addTransaction: (input: TransactionInput) => Promise<void>;
+  updateTransaction: (id: number, input: TransactionInput) => Promise<void>;
   deleteTransaction: (id: number) => Promise<void>;
 };
 
@@ -51,6 +53,24 @@ export const useTransactionStore = create<TransactionStore>((set) => ({
       set({
         loading: false,
         error: error instanceof Error ? error.message : "创建交易失败",
+      });
+    }
+  },
+
+  updateTransaction: async (id, input) => {
+    set({ loading: true, error: null });
+    try {
+      const transaction = await updateTransaction(id, input);
+      set((state) => ({
+        transactions: state.transactions.map((item) =>
+          item.id === id ? transaction : item,
+        ),
+        loading: false,
+      }));
+    } catch (error) {
+      set({
+        loading: false,
+        error: error instanceof Error ? error.message : "更新交易失败",
       });
     }
   },

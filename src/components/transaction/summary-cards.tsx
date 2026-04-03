@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import { getTransactionMetrics } from "@/lib/utils/transaction-stats";
 import type { Transaction } from "@/types/transaction";
 
 type SummaryCardsProps = {
@@ -6,15 +7,7 @@ type SummaryCardsProps = {
 };
 
 export function SummaryCards({ transactions }: SummaryCardsProps) {
-  const expenseTotal = transactions
-    .filter((item) => item.transactionType === "expense")
-    .reduce((sum, item) => sum + item.amount, 0);
-
-  const incomeTotal = transactions
-    .filter((item) => item.transactionType === "income")
-    .reduce((sum, item) => sum + item.amount, 0);
-
-  const balance = incomeTotal - expenseTotal;
+  const { expenseTotal, incomeTotal, balance } = getTransactionMetrics(transactions);
 
   const cards = [
     { label: "总支出", value: expenseTotal, tone: "text-red-500" },

@@ -6,6 +6,8 @@ pub enum AppError {
     Database(#[from] rusqlite::Error),
     #[error("invalid datetime: {0}")]
     Chrono(#[from] chrono::ParseError),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("{0}")]
     Anyhow(#[from] anyhow::Error),
     #[error("{0}")]

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { AddTransactionDialog } from "@/components/transaction/add-transaction-dialog";
 import { SummaryCards } from "@/components/transaction/summary-cards";
+import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import { TransactionList } from "@/components/transaction/transaction-list";
 import { Card } from "@/components/ui/card";
 import { useTransactionStore } from "@/lib/store/transaction-store";
@@ -32,9 +32,13 @@ export function HomePage() {
             当前版本打通了 Tauri v2、Rust、SQLite 和 React。你现在可以在桌面端新增交易并实时查看本地数据。
           </p>
           <div className="mt-6">
-            <AddTransactionDialog
+            <TransactionDialog
               categories={categories}
+              description="继续完善本地数据录入，后续会在此基础上衔接云同步和 AI。"
               loading={loading}
+              submitLabel="保存交易"
+              title="记录一笔账"
+              triggerLabel="新增交易"
               onSubmit={addTransaction}
             />
           </div>
@@ -46,7 +50,7 @@ export function HomePage() {
         <Card className="border-red-200 bg-red-50 text-sm text-red-600">{error}</Card>
       ) : null}
 
-      <TransactionList transactions={transactions} onDelete={deleteTransaction} />
+      <TransactionList compact transactions={transactions.slice(0, 8)} onDelete={deleteTransaction} />
     </div>
   );
 }
