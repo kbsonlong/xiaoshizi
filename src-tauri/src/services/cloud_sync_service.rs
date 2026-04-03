@@ -4,10 +4,10 @@ use chrono::Utc;
 
 use crate::cloud::s3_client::S3Client;
 use crate::error::{AppError, AppResult};
-use crate::models::sync::CloudLedger;
 use crate::models::settings::{
     CloudConfigTestResult, CloudSyncConfig, CloudSyncStatus, SyncActivity,
 };
+use crate::models::sync::CloudLedger;
 use crate::models::transaction::Transaction;
 
 pub struct CloudSyncService;
@@ -93,7 +93,8 @@ impl CloudSyncService {
             transactions: merged_transactions.clone(),
         })?;
 
-        S3Client::upload_json_backup(config, &latest_key, payload.clone()).map_err(AppError::from)?;
+        S3Client::upload_json_backup(config, &latest_key, payload.clone())
+            .map_err(AppError::from)?;
         S3Client::upload_json_backup(config, &backup_key, payload).map_err(AppError::from)?;
 
         Ok(CloudSyncRunResult {

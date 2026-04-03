@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { analyzeTransactionText } from "@/lib/api/ai";
+import type { ChangeEvent, Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, useState } from "react";
+import { analyzeTransactionImage, analyzeTransactionText } from "@/lib/api/ai";
 import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import {
   TransactionFilters,
@@ -69,6 +70,8 @@ export function TransactionPage() {
   const [aiSuggestion, setAiSuggestion] = useState<AiTransactionSuggestion | null>(null);
   const [aiDraft, setAiDraft] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [aiDraftVersion, setAiDraftVersion] = useState(0);
+  const [ocrFileName, setOcrFileName] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const safeCategories = sanitizeCategories(categories);
   const accountOptions = sanitizeAccountOptions(localPreferences.accountOptions);
 
@@ -141,27 +144,63 @@ export function TransactionPage() {
 
     setAiLoading(true);
     setAiError(null);
+    setOcrFileName(null);
     try {
       const suggestion = await analyzeTransactionText({ text });
-      setAiSuggestion(suggestion);
-      setAiDraft({
-        title: suggestion.title ?? "",
-        amount:
-          suggestion.amount != null && Number.isFinite(suggestion.amount)
-            ? String(suggestion.amount)
-            : "",
-        category: suggestion.category ?? "",
-        account: normalizeAccountValue(
-          suggestion.account,
-          accountOptions,
-          localPreferences.defaultAccount,
-        ),
-        transactionType: normalizeTransactionType(suggestion.transactionType),
-        notes: suggestion.notes ?? "",
-        date: new Date().toISOString(),
-      });
+      applySuggestionToDraft(
+        suggestion,
+        setAiSuggestion,
+        setAiDraft,
+        accountOptions,
+        localPreferences.defaultAccount,
+      );
     } catch (error) {
       setAiError(error instanceof Error ? error.message : "AI 识别失败");
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  async function handleImageSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    if (!file.type.startsWith("image/")) {
+      setAiError("只能上传账单截图或图片文件");
+      return;
+    }
+
+    setAiLoading(true);
+    setAiError(null);
+    setOcrFileName(file.name);
+    try {
+      const base64Data = await readFileAsBase64(file);
+      const suggestion = await analyzeTransactionImage({
+        fileName: file.name,
+        mediaType: file.type || "image/png",
+        base64Data,
+      });
+      applySuggestionToDraft(
+        suggestion,
+        setAiSuggestion,
+        setAiDraft,
+        accountOptions,
+        localPreferences.defaultAccount,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "AI 识别失败";
+      if (message.startsWith("OCR_MODEL_DOWNLOAD_STARTED::")) {
+        const notice = message.replace("OCR_MODEL_DOWNLOAD_STARTED::", "");
+        window.alert(notice);
+        void fetchSettings();
+        setAiError(notice);
+        return;
+      }
+      setAiError(message);
     } finally {
       setAiLoading(false);
     }
@@ -242,6 +281,9 @@ export function TransactionPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               输入一句自然语言，系统会先调用云端 OpenAI 兼容接口，失败时自动回退本地轻量模型。
             </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              也可以直接上传账单截图，先做 OCR 提取，再生成记账建议。
+            </p>
           </div>
           <div className="text-sm text-muted-foreground">
             当前默认账户：{localPreferences.defaultAccount}
@@ -256,14 +298,36 @@ export function TransactionPage() {
               value={aiInput}
             />
             <div className="flex justify-end">
-              <Button
-                disabled={aiLoading}
-                onClick={() => void handleAiAnalyze()}
-                type="button"
-              >
-                {aiLoading ? "识别中..." : "AI 识别"}
-              </Button>
+              <div className="flex flex-wrap justify-end gap-3">
+                <input
+                  ref={imageInputRef}
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(event) => void handleImageSelected(event)}
+                  type="file"
+                />
+                <Button
+                  disabled={aiLoading}
+                  onClick={() => imageInputRef.current?.click()}
+                  type="button"
+                  variant="secondary"
+                >
+                  上传账单截图
+                </Button>
+                <Button
+                  disabled={aiLoading}
+                  onClick={() => void handleAiAnalyze()}
+                  type="button"
+                >
+                  {aiLoading ? "识别中..." : "AI 识别"}
+                </Button>
+              </div>
             </div>
+            {ocrFileName ? (
+              <div className="text-sm text-muted-foreground">
+                最近识别图片：{ocrFileName}
+              </div>
+            ) : null}
             {aiError ? (
               <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
                 {aiError}
@@ -341,7 +405,7 @@ export function TransactionPage() {
                             ...current,
                             transactionType: nextType,
                             category:
-                              categories.find((item) => item.kind === nextType)?.name ?? "",
+                              safeCategories.find((item) => item.kind === nextType)?.name ?? "",
                           }));
                         }}
                       >
@@ -379,6 +443,16 @@ export function TransactionPage() {
                   <p className="mt-1 text-amber-700">
                     回退原因：{aiSuggestion.fallbackReason}
                   </p>
+                ) : null}
+                {aiSuggestion.sourceText ? (
+                  <div className="mt-3 rounded-2xl border border-border/70 bg-secondary/50 px-4 py-3">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      OCR 提取文本
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap break-all text-sm text-foreground/80">
+                      {aiSuggestion.sourceText}
+                    </p>
+                  </div>
                 ) : null}
                 <div className="mt-4 flex flex-wrap gap-3">
                   <Button
@@ -436,7 +510,7 @@ export function TransactionPage() {
         </div>
         <div className="mt-5">
           <TransactionFilters
-            categories={categories}
+            categories={safeCategories}
             value={filters}
             onChange={setFilters}
           />
@@ -583,4 +657,52 @@ function sanitizeAccountOptions(value: unknown): string[] {
   return normalized.length > 0
     ? normalized
     : ["现金", "银行卡", "微信", "支付宝"];
+}
+
+function applySuggestionToDraft(
+  suggestion: AiTransactionSuggestion,
+  setAiSuggestion: Dispatch<SetStateAction<AiTransactionSuggestion | null>>,
+  setAiDraft: Dispatch<SetStateAction<AiDraftState>>,
+  accountOptions: string[],
+  defaultAccount: string,
+) {
+  setAiSuggestion(suggestion);
+  setAiDraft({
+    title: suggestion.title ?? "",
+    amount:
+      suggestion.amount != null && Number.isFinite(suggestion.amount)
+        ? String(suggestion.amount)
+        : "",
+    category: suggestion.category ?? "",
+    account: normalizeAccountValue(
+      suggestion.account,
+      accountOptions,
+      defaultAccount,
+    ),
+    transactionType: normalizeTransactionType(suggestion.transactionType),
+    notes: suggestion.notes ?? "",
+    date: new Date().toISOString(),
+  });
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result !== "string") {
+        reject(new Error("图片读取结果无效"));
+        return;
+      }
+
+      const base64Data = result.includes(",") ? result.split(",")[1] : result;
+      if (!base64Data) {
+        reject(new Error("图片内容为空"));
+        return;
+      }
+      resolve(base64Data);
+    };
+    reader.readAsDataURL(file);
+  });
 }

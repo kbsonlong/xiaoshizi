@@ -61,6 +61,11 @@ const defaultBundle: SettingsBundle = {
     autoOpenAddDialog: false,
     accountOptions: ["现金", "银行卡", "微信", "支付宝"],
   },
+  ocrModel: {
+    ready: false,
+    downloading: false,
+    message: "本地 OCR 模型尚未下载",
+  },
   cloudStatus: {
     configured: false,
     enabled: false,
@@ -190,6 +195,10 @@ function normalizeBundle(bundle: Partial<SettingsBundle>): SettingsBundle {
       ...bundle.localPreferences,
       defaultAccount,
       accountOptions,
+    },
+    ocrModel: {
+      ...defaultBundle.ocrModel,
+      ...bundle.ocrModel,
     },
     cloudStatus: {
       ...defaultBundle.cloudStatus,

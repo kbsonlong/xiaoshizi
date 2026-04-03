@@ -51,7 +51,8 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
         [],
     )?;
 
-    let category_count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))?;
+    let category_count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))?;
 
     if category_count == 0 {
         let now = chrono::Utc::now().to_rfc3339();

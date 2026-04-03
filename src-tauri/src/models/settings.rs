@@ -50,6 +50,14 @@ pub struct AiSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OcrModelStatus {
+    pub ready: bool,
+    pub downloading: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudSyncStatus {
     pub configured: bool,
@@ -82,6 +90,7 @@ pub struct SyncActivity {
 pub struct SettingsBundle {
     pub cloud_sync: CloudSyncConfig,
     pub ai: AiSettings,
+    pub ocr_model: OcrModelStatus,
     pub local_preferences: LocalPreferences,
     pub cloud_status: CloudSyncStatus,
     pub sync_activity: SyncActivity,
@@ -151,6 +160,7 @@ impl Default for SettingsBundle {
         Self {
             cloud_sync: CloudSyncConfig::default(),
             ai: AiSettings::default(),
+            ocr_model: OcrModelStatus::default(),
             local_preferences: LocalPreferences::default(),
             cloud_status: CloudSyncStatus {
                 configured: false,
@@ -163,7 +173,22 @@ impl Default for SettingsBundle {
 }
 
 fn default_account_options() -> Vec<String> {
-    vec!["现金".into(), "银行卡".into(), "微信".into(), "支付宝".into()]
+    vec![
+        "现金".into(),
+        "银行卡".into(),
+        "微信".into(),
+        "支付宝".into(),
+    ]
+}
+
+impl Default for OcrModelStatus {
+    fn default() -> Self {
+        Self {
+            ready: false,
+            downloading: false,
+            message: "本地 OCR 模型尚未下载".into(),
+        }
+    }
 }
 
 impl Default for SyncActivity {

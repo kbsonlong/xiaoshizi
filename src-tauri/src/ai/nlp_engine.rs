@@ -45,6 +45,7 @@ impl NlpEngine {
             model,
             used_fallback: true,
             fallback_reason,
+            source_text: Some(normalized.to_string()),
         }
     }
 }
@@ -79,7 +80,9 @@ fn infer_transaction_type(text: &str) -> String {
 
 fn infer_category(text: &str, transaction_type: &str, categories: &[Category]) -> Option<String> {
     let lowered = text.to_lowercase();
-    let candidates = categories.iter().filter(|category| category.kind == transaction_type);
+    let candidates = categories
+        .iter()
+        .filter(|category| category.kind == transaction_type);
 
     for category in candidates {
         if lowered.contains(&category.name.to_lowercase()) {
@@ -97,7 +100,10 @@ fn infer_category(text: &str, transaction_type: &str, categories: &[Category]) -
 
     for (keywords, target) in keyword_map {
         if keywords.iter().any(|keyword| text.contains(keyword)) {
-            if let Some(category) = categories.iter().find(|item| item.kind == transaction_type && item.name.contains(target)) {
+            if let Some(category) = categories
+                .iter()
+                .find(|item| item.kind == transaction_type && item.name.contains(target))
+            {
                 return Some(category.name.clone());
             }
         }

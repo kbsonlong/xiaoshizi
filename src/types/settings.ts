@@ -37,6 +37,12 @@ export type AiSettings = {
   local: LocalAiConfig;
 };
 
+export type OcrModelStatus = {
+  ready: boolean;
+  downloading: boolean;
+  message: string;
+};
+
 export type CloudSyncStatus = {
   configured: boolean;
   enabled: boolean;
@@ -55,6 +61,7 @@ export type CloudConfigTestResult = {
 export type SettingsBundle = {
   cloudSync: CloudSyncConfig;
   ai: AiSettings;
+  ocrModel: OcrModelStatus;
   localPreferences: LocalPreferences;
   cloudStatus: CloudSyncStatus;
   syncActivity: SyncActivity;

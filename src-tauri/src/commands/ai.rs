@@ -1,6 +1,6 @@
 use tauri::State;
 
-use crate::models::ai::{AiAnalyzeRequest, AiTransactionSuggestion};
+use crate::models::ai::{AiAnalyzeRequest, AiImageAnalyzeRequest, AiTransactionSuggestion};
 use crate::AppState;
 
 #[tauri::command]
@@ -42,6 +42,40 @@ pub fn analyze_transaction_text(
 
     state
         .ai_service
-        .analyze_transaction_text(request, &settings, &categories, &preferences.default_account)
+        .analyze_transaction_text(
+            request,
+            &settings,
+            &categories,
+            &preferences.default_account,
+        )
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn analyze_transaction_image(
+    request: AiImageAnalyzeRequest,
+    state: State<'_, AppState>,
+) -> Result<AiTransactionSuggestion, String> {
+    let settings = state
+        .settings_service
+        .get_ai_settings()
+        .map_err(|error| error.to_string())?;
+    let preferences = state
+        .settings_service
+        .get_local_preferences()
+        .map_err(|error| error.to_string())?;
+    let categories = state
+        .category_service
+        .get_categories()
+        .map_err(|error| error.to_string())?;
+
+    state
+        .ai_service
+        .analyze_transaction_image(
+            request,
+            &settings,
+            &categories,
+            &preferences.default_account,
+        )
         .map_err(|error| error.to_string())
 }

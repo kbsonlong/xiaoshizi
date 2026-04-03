@@ -46,7 +46,9 @@ fn validate_transaction_input(input: &TransactionInput) -> AppResult<()> {
         return Err(AppError::Message("transaction title is required".into()));
     }
     if input.amount <= 0.0 {
-        return Err(AppError::Message("transaction amount must be positive".into()));
+        return Err(AppError::Message(
+            "transaction amount must be positive".into(),
+        ));
     }
     if !matches!(input.transaction_type.as_str(), "expense" | "income") {
         return Err(AppError::Message("transaction type is invalid".into()));

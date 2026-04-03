@@ -8,6 +8,14 @@ pub struct AiAnalyzeRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AiImageAnalyzeRequest {
+    pub file_name: String,
+    pub media_type: String,
+    pub base64_data: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AiTransactionSuggestion {
     pub title: String,
     pub amount: Option<f64>,
@@ -20,4 +28,5 @@ pub struct AiTransactionSuggestion {
     pub model: String,
     pub used_fallback: bool,
     pub fallback_reason: Option<String>,
+    pub source_text: Option<String>,
 }

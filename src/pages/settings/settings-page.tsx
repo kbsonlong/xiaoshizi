@@ -14,6 +14,7 @@ export function SettingsPage() {
     ai,
     cloudStatus,
     syncActivity,
+    ocrModel,
     localPreferences,
     loading,
     saving,
@@ -246,6 +247,14 @@ export function SettingsPage() {
           <p className="mt-1 text-muted-foreground">
             Cloud Model: {ai.cloud.model || "未保存"}
           </p>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <p className="font-semibold">本地 OCR 模型</p>
+          <p className="mt-2 text-muted-foreground">
+            状态：{ocrModel.ready ? "已就绪" : ocrModel.downloading ? "下载中" : "未就绪"}
+          </p>
+          <p className="mt-1 text-muted-foreground">{ocrModel.message}</p>
         </div>
 
         <div className="mt-6 flex justify-end">

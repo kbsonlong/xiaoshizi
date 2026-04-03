@@ -7,7 +7,7 @@ mod models;
 mod repositories;
 mod services;
 
-use commands::ai::{analyze_transaction_text, get_ai_status};
+use commands::ai::{analyze_transaction_image, analyze_transaction_text, get_ai_status};
 use commands::cloud::get_cloud_status;
 use commands::settings::{
     get_settings_bundle, run_cloud_sync, save_ai_settings, save_cloud_sync_config,
@@ -18,8 +18,8 @@ use commands::transaction::{
     update_transaction,
 };
 use database::connection::Database;
-use services::category_service::CategoryService;
 use services::ai_service::AIService;
+use services::category_service::CategoryService;
 use services::settings_service::SettingsService;
 use services::transaction_service::TransactionService;
 use tauri::Manager;
@@ -38,7 +38,9 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let db_path = app.path().app_local_data_dir()?.join("xiaoshizi.db");
+            let app_data_dir = app.path().app_local_data_dir()?;
+            let db_path = app_data_dir.join("xiaoshizi.db");
+            let ocr_models_dir = app_data_dir.join("models").join("ocr");
 
             if let Some(parent) = db_path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -52,7 +54,7 @@ pub fn run() {
                 transaction_service: TransactionService::new(db.clone()),
                 category_service: CategoryService::new(db.clone()),
                 settings_service,
-                ai_service: AIService::new(),
+                ai_service: AIService::new(ocr_models_dir),
             });
 
             Ok(())
@@ -71,7 +73,8 @@ pub fn run() {
             test_cloud_sync_config,
             get_cloud_status,
             get_ai_status,
-            analyze_transaction_text
+            analyze_transaction_text,
+            analyze_transaction_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

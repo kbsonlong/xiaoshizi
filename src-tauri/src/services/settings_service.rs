@@ -1,8 +1,8 @@
 use crate::database::connection::Database;
 use crate::error::AppResult;
 use crate::models::settings::{
-    AiSettings, CloudConfigTestResult, CloudSyncConfig, LocalPreferences,
-    SettingsBundle, SyncActivity,
+    AiSettings, CloudConfigTestResult, CloudSyncConfig, LocalPreferences, SettingsBundle,
+    SyncActivity,
 };
 use crate::repositories::settings_repository::SettingsRepository;
 use crate::services::cloud_sync_service::CloudSyncService;
@@ -40,6 +40,7 @@ impl SettingsService {
         Ok(SettingsBundle {
             cloud_sync,
             ai,
+            ocr_model: crate::models::settings::OcrModelStatus::default(),
             local_preferences,
             cloud_status,
             sync_activity,
@@ -97,10 +98,8 @@ impl SettingsService {
         &self,
         preferences: LocalPreferences,
     ) -> AppResult<SettingsBundle> {
-        self.repo.set_value(
-            LOCAL_PREFERENCES_KEY,
-            &serde_json::to_string(&preferences)?,
-        )?;
+        self.repo
+            .set_value(LOCAL_PREFERENCES_KEY, &serde_json::to_string(&preferences)?)?;
         self.get_settings_bundle()
     }
 
@@ -150,7 +149,8 @@ impl SettingsService {
         };
 
         for transaction in &result.merged_transactions {
-            self.transaction_service.upsert_synced_transaction(transaction)?;
+            self.transaction_service
+                .upsert_synced_transaction(transaction)?;
         }
 
         self.save_sync_activity(result.activity)?;
@@ -186,7 +186,9 @@ impl SettingsService {
     fn migrate_local_preferences(&self) -> AppResult<()> {
         let current = self.repo.get_value(LOCAL_PREFERENCES_KEY)?;
         let normalized = match current {
-            Some(ref value) => normalize_local_preferences(serde_json::from_str::<LocalPreferences>(value)?),
+            Some(ref value) => {
+                normalize_local_preferences(serde_json::from_str::<LocalPreferences>(value)?)
+            }
             None => LocalPreferences::default(),
         };
         let next = serde_json::to_string(&normalized)?;

@@ -2,6 +2,12 @@ export type AiAnalyzeRequest = {
   text: string;
 };
 
+export type AiImageAnalyzeRequest = {
+  fileName: string;
+  mediaType: string;
+  base64Data: string;
+};
+
 export type AiTransactionSuggestion = {
   title: string;
   amount: number | null;
@@ -14,4 +20,5 @@ export type AiTransactionSuggestion = {
   model: string;
   usedFallback: boolean;
   fallbackReason: string | null;
+  sourceText: string | null;
 };
