@@ -19,6 +19,7 @@ pub fn save_cloud_sync_config(
         .settings_service
         .save_cloud_sync_config(config)
         .map_err(|error| error.to_string())?;
+    bundle.nlp_model = state.ai_service.get_nlp_model_status(&bundle.ai.local);
     bundle.ocr_model = state.ai_service.get_ocr_model_status();
     Ok(bundle)
 }
@@ -32,6 +33,7 @@ pub fn save_local_preferences(
         .settings_service
         .save_local_preferences(preferences)
         .map_err(|error| error.to_string())?;
+    bundle.nlp_model = state.ai_service.get_nlp_model_status(&bundle.ai.local);
     bundle.ocr_model = state.ai_service.get_ocr_model_status();
     Ok(bundle)
 }
@@ -45,6 +47,7 @@ pub fn save_ai_settings(
         .settings_service
         .save_ai_settings(settings)
         .map_err(|error| error.to_string())?;
+    bundle.nlp_model = state.ai_service.get_nlp_model_status(&bundle.ai.local);
     bundle.ocr_model = state.ai_service.get_ocr_model_status();
     Ok(bundle)
 }
@@ -71,6 +74,7 @@ pub fn run_cloud_sync(state: State<'_, AppState>) -> Result<SettingsBundle, Stri
         .settings_service
         .run_cloud_sync(&transactions)
         .map_err(|error| error.to_string())?;
+    bundle.nlp_model = state.ai_service.get_nlp_model_status(&bundle.ai.local);
     bundle.ocr_model = state.ai_service.get_ocr_model_status();
     Ok(bundle)
 }
@@ -80,6 +84,7 @@ fn build_settings_bundle(state: &State<'_, AppState>) -> Result<SettingsBundle, 
         .settings_service
         .get_settings_bundle()
         .map_err(|error| error.to_string())?;
+    bundle.nlp_model = state.ai_service.get_nlp_model_status(&bundle.ai.local);
     bundle.ocr_model = state.ai_service.get_ocr_model_status();
     Ok(bundle)
 }

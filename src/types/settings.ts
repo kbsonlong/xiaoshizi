@@ -47,6 +47,22 @@ export type OcrModelStatus = {
   message: string;
 };
 
+export type NlpModelStatus = {
+  ready: boolean;
+  downloading: boolean;
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  currentFile: string | null;
+  engine: string;
+  classifierReady: boolean;
+  tokenizerReady: boolean;
+  nerReady: boolean;
+  intentReady: boolean;
+  modelPath: string;
+  message: string;
+};
+
 export type CloudSyncStatus = {
   configured: boolean;
   enabled: boolean;
@@ -65,6 +81,7 @@ export type CloudConfigTestResult = {
 export type SettingsBundle = {
   cloudSync: CloudSyncConfig;
   ai: AiSettings;
+  nlpModel: NlpModelStatus;
   ocrModel: OcrModelStatus;
   localPreferences: LocalPreferences;
   cloudStatus: CloudSyncStatus;

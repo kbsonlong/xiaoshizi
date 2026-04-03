@@ -40,6 +40,7 @@ impl SettingsService {
         Ok(SettingsBundle {
             cloud_sync,
             ai,
+            nlp_model: crate::models::settings::NlpModelStatus::default(),
             ocr_model: crate::models::settings::OcrModelStatus::default(),
             local_preferences,
             cloud_status,

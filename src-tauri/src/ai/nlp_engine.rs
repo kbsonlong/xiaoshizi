@@ -1,17 +1,63 @@
+use crate::ai::nlp_model_manager::NlpModelManager;
 use crate::models::ai::AiTransactionSuggestion;
 use crate::models::category::Category;
 use crate::models::settings::LocalAiConfig;
+use ort::{
+    session::{builder::GraphOptimizationLevel, Session},
+    value::Tensor,
+};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
+use tokenizers::Tokenizer;
+
+const MAX_SEQUENCE_LENGTH: usize = 256;
+const ONNX_TRANSACTION_TYPE_THRESHOLD: f32 = 0.32;
+const ONNX_CATEGORY_THRESHOLD: f32 = 0.28;
+
+static ONNX_RUNTIME_CACHE: OnceLock<Mutex<HashMap<String, Arc<Mutex<OnnxTextEncoder>>>>> =
+    OnceLock::new();
 
 pub struct NlpEngine {
     model_name: String,
     model_path: String,
+    model_manager: NlpModelManager,
+}
+
+struct OnnxTextEncoder {
+    tokenizer: Tokenizer,
+    session: Session,
+    input_names: Vec<String>,
+    output_names: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct SemanticCandidate {
+    label: String,
+    prompt: String,
+    kind: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct SemanticMatch {
+    label: String,
+    score: f32,
+    kind: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct OnnxClassificationResult {
+    transaction_type: Option<SemanticMatch>,
+    category: Option<SemanticMatch>,
 }
 
 impl NlpEngine {
-    pub fn new(config: &LocalAiConfig) -> Self {
+    pub fn new(config: &LocalAiConfig, model_manager: NlpModelManager) -> Self {
         Self {
             model_name: config.model_name.clone(),
             model_path: config.model_path.clone(),
+            model_manager,
         }
     }
 
@@ -24,16 +70,21 @@ impl NlpEngine {
     ) -> AiTransactionSuggestion {
         let normalized = text.trim();
         let parsed = ParsedReceipt::from_text(normalized);
-        let transaction_type = infer_transaction_type(normalized, &parsed);
+        let rule_transaction_type = infer_transaction_type(normalized, &parsed);
+        let onnx_result = self.classify_with_onnx(normalized, &parsed, categories);
+        let transaction_type =
+            resolve_transaction_type(normalized, &parsed, &rule_transaction_type, onnx_result.as_ref());
         let amount = extract_amount(normalized, &parsed, &transaction_type);
-        let category = infer_category(normalized, &parsed, &transaction_type, categories);
+        let category = resolve_category(
+            normalized,
+            &parsed,
+            &transaction_type,
+            categories,
+            onnx_result.as_ref(),
+        );
         let title = build_title(normalized, &parsed, category.as_deref(), &transaction_type);
         let notes = build_notes(&parsed);
-        let model = if std::path::Path::new(&self.model_path).exists() {
-            format!("{} (onnx)", self.model_name)
-        } else {
-            format!("{} (rule-fallback)", self.model_name)
-        };
+        let model = self.engine_label(onnx_result.as_ref());
 
         AiTransactionSuggestion {
             title,
@@ -42,13 +93,213 @@ impl NlpEngine {
             account: Some(default_account.to_string()),
             transaction_type,
             notes,
-            confidence: estimate_confidence(amount, parsed.title_candidate.as_deref()),
+            confidence: estimate_confidence(
+                amount,
+                parsed.title_candidate.as_deref(),
+                onnx_result.as_ref(),
+            ),
             provider: "local".into(),
             model,
             used_fallback: true,
             fallback_reason,
             source_text: Some(normalized.to_string()),
         }
+    }
+
+    fn engine_label(&self, onnx_result: Option<&OnnxClassificationResult>) -> String {
+        let status = self.model_manager.get_status(&self.model_path);
+        if let Some(result) = onnx_result {
+            if result.category.is_some() || result.transaction_type.is_some() {
+                return format!("{} (onnx-embedding-active, rule-extractor)", self.model_name);
+            }
+        }
+
+        if status.ready {
+            format!("{} (onnx-pipeline-ready, rule-fallback)", self.model_name)
+        } else if status.downloading {
+            format!("{} (model-downloading, rule-fallback)", self.model_name)
+        } else {
+            format!("{} (rule-engine)", self.model_name)
+        }
+    }
+
+    fn classify_with_onnx(
+        &self,
+        text: &str,
+        parsed: &ParsedReceipt,
+        categories: &[Category],
+    ) -> Option<OnnxClassificationResult> {
+        let status = self.model_manager.get_status(&self.model_path);
+        if !status.ready {
+            return None;
+        }
+
+        let runtime = self.load_onnx_runtime().ok()?;
+        let mut runtime = runtime.lock().ok()?;
+
+        let semantic_text = build_semantic_text(text, parsed);
+        let transaction_candidates = transaction_type_candidates();
+        let category_candidates = category_candidates(categories);
+
+        let mut inputs = Vec::with_capacity(1 + transaction_candidates.len() + category_candidates.len());
+        inputs.push(semantic_text);
+        inputs.extend(transaction_candidates.iter().map(|candidate| candidate.prompt.clone()));
+        inputs.extend(category_candidates.iter().map(|candidate| candidate.prompt.clone()));
+
+        let embeddings = runtime.encode_batch(&inputs).ok()?;
+        if embeddings.len() <= 1 {
+            return None;
+        }
+
+        let receipt_embedding = &embeddings[0];
+        let transaction_matches = transaction_candidates
+            .iter()
+            .zip(embeddings.iter().skip(1))
+            .map(|(candidate, embedding)| SemanticMatch {
+                label: candidate.label.clone(),
+                score: cosine_similarity(receipt_embedding, embedding),
+                kind: candidate.kind.clone(),
+            })
+            .collect::<Vec<_>>();
+
+        let category_offset = 1 + transaction_candidates.len();
+        let category_matches = category_candidates
+            .iter()
+            .zip(embeddings.iter().skip(category_offset))
+            .map(|(candidate, embedding)| SemanticMatch {
+                label: candidate.label.clone(),
+                score: cosine_similarity(receipt_embedding, embedding),
+                kind: candidate.kind.clone(),
+            })
+            .collect::<Vec<_>>();
+
+        Some(OnnxClassificationResult {
+            transaction_type: transaction_matches
+                .into_iter()
+                .max_by(|left, right| left.score.partial_cmp(&right.score).unwrap_or(std::cmp::Ordering::Equal))
+                .filter(|candidate| candidate.score >= ONNX_TRANSACTION_TYPE_THRESHOLD),
+            category: category_matches
+                .into_iter()
+                .max_by(|left, right| left.score.partial_cmp(&right.score).unwrap_or(std::cmp::Ordering::Equal))
+                .filter(|candidate| candidate.score >= ONNX_CATEGORY_THRESHOLD),
+        })
+    }
+
+    fn load_onnx_runtime(&self) -> anyhow::Result<Arc<Mutex<OnnxTextEncoder>>> {
+        let key = format!(
+            "{}::{}",
+            self.model_manager.classifier_model_path().display(),
+            self.model_manager.tokenizer_path().display()
+        );
+        let cache = ONNX_RUNTIME_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+        {
+            let guard = cache.lock().map_err(|_| anyhow::anyhow!("ONNX runtime cache lock poisoned"))?;
+            if let Some(runtime) = guard.get(&key) {
+                return Ok(runtime.clone());
+            }
+        }
+
+        let runtime = OnnxTextEncoder::load(
+            &self.model_manager.classifier_model_path(),
+            &self.model_manager.tokenizer_path(),
+        )?;
+        let shared = Arc::new(Mutex::new(runtime));
+
+        let mut guard = cache.lock().map_err(|_| anyhow::anyhow!("ONNX runtime cache lock poisoned"))?;
+        Ok(guard.entry(key).or_insert_with(|| shared.clone()).clone())
+    }
+}
+
+impl OnnxTextEncoder {
+    fn load(model_path: &std::path::Path, tokenizer_path: &std::path::Path) -> anyhow::Result<Self> {
+        let tokenizer = Tokenizer::from_file(tokenizer_path)
+            .map_err(|error| anyhow::anyhow!("加载 tokenizer 失败: {}", error))?;
+        let session = Session::builder()
+            .map_err(|error| anyhow::anyhow!("创建 ONNX SessionBuilder 失败: {}", error))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|error| anyhow::anyhow!("配置 ONNX 优化级别失败: {}", error))?
+            .commit_from_file(model_path)
+            .map_err(|error| anyhow::anyhow!("加载 ONNX 分类模型失败: {}", error))?;
+        let input_names = session.inputs().iter().map(|item| item.name().to_string()).collect();
+        let output_names = session.outputs().iter().map(|item| item.name().to_string()).collect();
+
+        Ok(Self {
+            tokenizer,
+            session,
+            input_names,
+            output_names,
+        })
+    }
+
+    fn encode_batch(&mut self, texts: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
+        texts.iter().map(|text| self.encode_one(text)).collect()
+    }
+
+    fn encode_one(&mut self, text: &str) -> anyhow::Result<Vec<f32>> {
+        let encoding = self
+            .tokenizer
+            .encode(text, true)
+            .map_err(|error| anyhow::anyhow!("tokenizer 编码失败: {}", error))?;
+
+        let mut input_ids = encoding
+            .get_ids()
+            .iter()
+            .take(MAX_SEQUENCE_LENGTH)
+            .map(|value| *value as i64)
+            .collect::<Vec<_>>();
+        let mut attention_mask = encoding
+            .get_attention_mask()
+            .iter()
+            .take(MAX_SEQUENCE_LENGTH)
+            .map(|value| *value as i64)
+            .collect::<Vec<_>>();
+        let mut token_type_ids = encoding
+            .get_type_ids()
+            .iter()
+            .take(MAX_SEQUENCE_LENGTH)
+            .map(|value| *value as i64)
+            .collect::<Vec<_>>();
+
+        if input_ids.is_empty() {
+            input_ids.push(0);
+            attention_mask.push(1);
+            token_type_ids.push(0);
+        }
+
+        let seq_len = input_ids.len();
+        if attention_mask.len() < seq_len {
+            attention_mask.resize(seq_len, 1);
+        }
+        if token_type_ids.len() < seq_len {
+            token_type_ids.resize(seq_len, 0);
+        }
+
+        let mut inputs = Vec::with_capacity(self.input_names.len());
+        for input_name in &self.input_names {
+            let tensor = match input_name.as_str() {
+                "input_ids" => Tensor::from_array(([1usize, seq_len], input_ids.clone()))
+                    .map_err(|error| anyhow::anyhow!("创建 input_ids 张量失败: {}", error))?
+                    .into_dyn(),
+                "attention_mask" => Tensor::from_array(([1usize, seq_len], attention_mask.clone()))
+                    .map_err(|error| anyhow::anyhow!("创建 attention_mask 张量失败: {}", error))?
+                    .into_dyn(),
+                "token_type_ids" => Tensor::from_array(([1usize, seq_len], token_type_ids.clone()))
+                    .map_err(|error| anyhow::anyhow!("创建 token_type_ids 张量失败: {}", error))?
+                    .into_dyn(),
+                other => {
+                    return Err(anyhow::anyhow!("ONNX 分类模型包含未支持输入: {}", other));
+                }
+            };
+            inputs.push((input_name.clone(), tensor));
+        }
+
+        let outputs = self
+            .session
+            .run(inputs)
+            .map_err(|error| anyhow::anyhow!("执行 ONNX 分类推理失败: {}", error))?;
+
+        extract_embedding(&outputs, &self.output_names, &attention_mask)
     }
 }
 
@@ -113,6 +364,239 @@ fn normalize_line(line: &str) -> String {
         .join(" ")
         .trim()
         .to_string()
+}
+
+fn build_semantic_text(text: &str, parsed: &ParsedReceipt) -> String {
+    let mut segments = parsed
+        .lines
+        .iter()
+        .filter(|line| !looks_like_ui_only_line(line))
+        .take(12)
+        .cloned()
+        .collect::<Vec<_>>();
+    if segments.is_empty() {
+        segments.push(text.trim().to_string());
+    }
+    segments.join(" ; ")
+}
+
+fn transaction_type_candidates() -> Vec<SemanticCandidate> {
+    vec![
+        SemanticCandidate {
+            label: "expense".into(),
+            prompt: "expense payment spending purchase bill paid cost 支出 消费 付款 支付 扣款 外卖 闪购 账单".into(),
+            kind: Some("expense".into()),
+        },
+        SemanticCandidate {
+            label: "income".into(),
+            prompt: "income salary reimbursement refund transfer received payroll 收入 到账 入账 收款 工资 奖金 报销 退款".into(),
+            kind: Some("income".into()),
+        },
+    ]
+}
+
+fn category_candidates(categories: &[Category]) -> Vec<SemanticCandidate> {
+    categories
+        .iter()
+        .map(|category| SemanticCandidate {
+            label: category.name.clone(),
+            prompt: format!(
+                "{} {} {}",
+                category.kind,
+                category.name,
+                category_prompt_suffix(category)
+            ),
+            kind: Some(category.kind.clone()),
+        })
+        .collect()
+}
+
+fn category_prompt_suffix(category: &Category) -> &'static str {
+    let name = category.name.to_lowercase();
+    if name.contains("餐饮") {
+        "food dining restaurant meal coffee milk tea 外卖 快餐 奶茶"
+    } else if name.contains("交通") {
+        "transport taxi metro bus train parking fuel trip 出行 打车 地铁 公交"
+    } else if name.contains("购物") {
+        "shopping retail ecommerce taobao jd pinduoduo clothes store 购物 淘宝 闪购 服饰 商城"
+    } else if name.contains("居家") {
+        "home household grocery supermarket supplies 家居 超市 日用 生活"
+    } else if name.contains("工资") {
+        "salary payroll compensation monthly income 工资 薪资 发薪"
+    } else if name.contains("副业") {
+        "side hustle freelance commission creator payout 副业 佣金 稿费"
+    } else {
+        "transaction bill category expense income 账单 分类"
+    }
+}
+
+fn resolve_transaction_type(
+    text: &str,
+    parsed: &ParsedReceipt,
+    rule_transaction_type: &str,
+    onnx_result: Option<&OnnxClassificationResult>,
+) -> String {
+    if has_strong_rule_transaction_signal(text, parsed) {
+        return rule_transaction_type.to_string();
+    }
+
+    onnx_result
+        .and_then(|result| result.transaction_type.as_ref())
+        .map(|candidate| candidate.label.clone())
+        .unwrap_or_else(|| rule_transaction_type.to_string())
+}
+
+fn resolve_category(
+    text: &str,
+    parsed: &ParsedReceipt,
+    transaction_type: &str,
+    categories: &[Category],
+    onnx_result: Option<&OnnxClassificationResult>,
+) -> Option<String> {
+    let rule_category = infer_category(text, parsed, transaction_type, categories);
+    let onnx_category = onnx_result
+        .and_then(|result| result.category.as_ref())
+        .filter(|candidate| candidate.kind.as_deref() == Some(transaction_type))
+        .map(|candidate| candidate.label.clone());
+
+    match (rule_category, onnx_category) {
+        (Some(rule), Some(onnx)) if rule == onnx => Some(rule),
+        (Some(rule), Some(onnx)) => {
+            if matches!(
+                onnx.as_str(),
+                "餐饮" | "交通" | "购物" | "居家" | "工资" | "副业"
+            ) {
+                Some(onnx)
+            } else {
+                Some(rule)
+            }
+        }
+        (Some(rule), None) => Some(rule),
+        (None, Some(onnx)) => Some(onnx),
+        (None, None) => None,
+    }
+}
+
+fn has_strong_rule_transaction_signal(text: &str, parsed: &ParsedReceipt) -> bool {
+    parsed.lines.iter().any(|line| is_negative_amount_line(line))
+        || parsed.lines.iter().any(|line| is_income_line(line))
+        || parsed.lines.iter().any(|line| is_expense_priority_line(line))
+        || text.contains("工资到账")
+        || text.contains("入账金额")
+        || text.contains("支付成功")
+}
+
+fn estimate_confidence(
+    amount: Option<f64>,
+    title: Option<&str>,
+    onnx_result: Option<&OnnxClassificationResult>,
+) -> f64 {
+    let base = match (amount, title) {
+        (Some(_), Some(_)) => 0.88,
+        (Some(_), None) => 0.76,
+        (None, Some(_)) => 0.68,
+        (None, None) => 0.54,
+    };
+
+    let onnx_bonus = onnx_result
+        .map(|result| {
+            let transaction_score = result
+                .transaction_type
+                .as_ref()
+                .map(|candidate| candidate.score)
+                .unwrap_or_default();
+            let category_score = result
+                .category
+                .as_ref()
+                .map(|candidate| candidate.score)
+                .unwrap_or_default();
+            ((transaction_score + category_score) / 2.0).clamp(0.0, 1.0) as f64 * 0.08
+        })
+        .unwrap_or_default();
+
+    (base + onnx_bonus).clamp(0.0, 0.98)
+}
+
+fn extract_embedding(
+    outputs: &ort::session::SessionOutputs<'_>,
+    output_names: &[String],
+    attention_mask: &[i64],
+) -> anyhow::Result<Vec<f32>> {
+    if let Some(name) = output_names.iter().find(|name| name.contains("sentence_embedding")) {
+        let (shape, values) = outputs[name.as_str()]
+            .try_extract_tensor::<f32>()
+            .map_err(|error| anyhow::anyhow!("读取 sentence_embedding 输出失败: {}", error))?;
+        let hidden = shape.num_elements() / shape[0];
+        let row = values.iter().take(hidden).copied().collect::<Vec<_>>();
+        return Ok(normalize_embedding(row));
+    }
+
+    let output = outputs
+        .get("last_hidden_state")
+        .unwrap_or(&outputs[0]);
+    let (shape, values) = output
+        .try_extract_tensor::<f32>()
+        .map_err(|error| anyhow::anyhow!("读取 ONNX 输出张量失败: {}", error))?;
+
+    match shape.len() {
+        2 => {
+            let hidden = shape[1];
+            let row = values.iter().take(hidden).copied().collect::<Vec<_>>();
+            Ok(normalize_embedding(row))
+        }
+        3 => {
+            let seq_size = shape[1];
+            let hidden = shape[2];
+            let mut pooled = vec![0.0_f32; hidden];
+            let mut weight_sum = 0.0_f32;
+            let token_count = seq_size.min(attention_mask.len());
+
+            for token_index in 0..token_count {
+                let weight = if attention_mask[token_index] > 0 { 1.0 } else { 0.0 };
+                if weight == 0.0 {
+                    continue;
+                }
+                for hidden_index in 0..hidden {
+                    let offset = token_index * hidden + hidden_index;
+                    pooled[hidden_index] += values[offset] * weight;
+                }
+                weight_sum += weight;
+            }
+
+            if weight_sum <= f32::EPSILON {
+                return Err(anyhow::anyhow!("ONNX 输出 attention mask 无有效 token"));
+            }
+
+            for value in &mut pooled {
+                *value /= weight_sum;
+            }
+
+            Ok(normalize_embedding(pooled))
+        }
+        other => Err(anyhow::anyhow!("不支持的 ONNX 输出维度: {}", other)),
+    }
+}
+
+fn normalize_embedding(mut embedding: Vec<f32>) -> Vec<f32> {
+    let norm = embedding.iter().map(|value| value * value).sum::<f32>().sqrt();
+    if norm > f32::EPSILON {
+        for value in &mut embedding {
+            *value /= norm;
+        }
+    }
+    embedding
+}
+
+fn cosine_similarity(left: &[f32], right: &[f32]) -> f32 {
+    let size = left.len().min(right.len());
+    if size == 0 {
+        return 0.0;
+    }
+    left.iter()
+        .zip(right.iter())
+        .take(size)
+        .map(|(left, right)| left * right)
+        .sum::<f32>()
 }
 
 fn extract_amount(text: &str, parsed: &ParsedReceipt, transaction_type: &str) -> Option<f64> {
@@ -277,15 +761,6 @@ fn build_notes(parsed: &ParsedReceipt) -> Option<String> {
         None
     } else {
         Some(format!("AI识别自: {}", lines.join("\n")))
-    }
-}
-
-fn estimate_confidence(amount: Option<f64>, title: Option<&str>) -> f64 {
-    match (amount, title) {
-        (Some(_), Some(_)) => 0.88,
-        (Some(_), None) => 0.76,
-        (None, Some(_)) => 0.68,
-        (None, None) => 0.54,
     }
 }
 
@@ -558,6 +1033,7 @@ fn contains_cjk(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::nlp_model_manager::NlpModelManager;
     use chrono::Utc;
 
     fn sample_categories() -> Vec<Category> {
@@ -600,6 +1076,17 @@ mod tests {
         ]
     }
 
+    fn test_manager() -> NlpModelManager {
+        let unique = format!(
+            "xiaoshizi-nlp-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("valid system time")
+                .as_nanos()
+        );
+        NlpModelManager::new(std::env::temp_dir().join(unique))
+    }
+
     #[test]
     fn extract_amount_prefers_receipt_total() {
         let parsed = ParsedReceipt::from_text(
@@ -628,7 +1115,7 @@ mod tests {
             enabled: true,
             model_name: "minilm".into(),
             model_path: "missing.onnx".into(),
-        });
+        }, test_manager());
         let suggestion = engine.analyze_text(
             "美团外卖\n黄焖鸡米饭\n实付金额 25.80\n支付方式 微信支付",
             &sample_categories(),
@@ -648,7 +1135,7 @@ mod tests {
             enabled: true,
             model_name: "minilm".into(),
             model_path: "missing.onnx".into(),
-        });
+        }, test_manager());
         let suggestion = engine.analyze_text(
             "工资到账\n入账金额 5000.00\n招商银行尾号1234",
             &sample_categories(),
@@ -667,7 +1154,7 @@ mod tests {
             enabled: true,
             model_name: "minilm".into(),
             model_path: "missing.onnx".into(),
-        });
+        }, test_manager());
         let suggestion = engine.analyze_text(
             "13:20
 94
@@ -683,9 +1170,9 @@ mod tests {
 支付时间
 2026年4月3日 01:47:42
 支付方式
-招商银行(8915)
+招商银行(1234)
 交易单号
-4500000143202604033901643898",
+45000001432xx04033901643898",
             &sample_categories(),
             "微信",
             None,
@@ -703,7 +1190,7 @@ mod tests {
             enabled: true,
             model_name: "minilm".into(),
             model_path: "missing.onnx".into(),
-        });
+        }, test_manager());
         let suggestion = engine.analyze_text(
             "账单详情
 闪购
@@ -711,7 +1198,7 @@ mod tests {
 -11.44
 交易成功
 支付时间 2026-03-31 18:56:44
-付款方式 招商银行信用卡(4679)
+付款方式 招商银行信用卡(1234)
 商品说明 CoCo都可(番禺永旺广场店)外卖订单
 支付奖励 立即领取02积分
 账单管理

@@ -62,6 +62,24 @@ pub struct OcrModelStatus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NlpModelStatus {
+    pub ready: bool,
+    pub downloading: bool,
+    pub progress_percent: f64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub current_file: Option<String>,
+    pub engine: String,
+    pub classifier_ready: bool,
+    pub tokenizer_ready: bool,
+    pub ner_ready: bool,
+    pub intent_ready: bool,
+    pub model_path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudSyncStatus {
     pub configured: bool,
@@ -94,6 +112,7 @@ pub struct SyncActivity {
 pub struct SettingsBundle {
     pub cloud_sync: CloudSyncConfig,
     pub ai: AiSettings,
+    pub nlp_model: NlpModelStatus,
     pub ocr_model: OcrModelStatus,
     pub local_preferences: LocalPreferences,
     pub cloud_status: CloudSyncStatus,
@@ -164,6 +183,7 @@ impl Default for SettingsBundle {
         Self {
             cloud_sync: CloudSyncConfig::default(),
             ai: AiSettings::default(),
+            nlp_model: NlpModelStatus::default(),
             ocr_model: OcrModelStatus::default(),
             local_preferences: LocalPreferences::default(),
             cloud_status: CloudSyncStatus {
@@ -195,6 +215,26 @@ impl Default for OcrModelStatus {
             total_bytes: 0,
             current_file: None,
             message: "本地 OCR 模型尚未下载".into(),
+        }
+    }
+}
+
+impl Default for NlpModelStatus {
+    fn default() -> Self {
+        Self {
+            ready: false,
+            downloading: false,
+            progress_percent: 0.0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            current_file: None,
+            engine: "rule-engine".into(),
+            classifier_ready: false,
+            tokenizer_ready: false,
+            ner_ready: false,
+            intent_ready: false,
+            model_path: LocalAiConfig::default().model_path,
+            message: "当前版本使用内置规则引擎，尚未接入本地 NLP 模型下载与 ONNX 推理".into(),
         }
     }
 }

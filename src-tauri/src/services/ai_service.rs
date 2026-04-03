@@ -4,26 +4,36 @@ use anyhow::{anyhow, bail, Context};
 use serde_json::Value;
 
 use crate::ai::nlp_engine::NlpEngine;
+use crate::ai::nlp_model_manager::NlpModelManager;
 use crate::ai::ocr_engine::OcrEngine;
 use crate::error::AppResult;
 use crate::models::ai::{AiAnalyzeRequest, AiImageAnalyzeRequest, AiTransactionSuggestion};
 use crate::models::category::Category;
-use crate::models::settings::{AiSettings, CloudAiConfig, OcrModelStatus};
+use crate::models::settings::{AiSettings, CloudAiConfig, NlpModelStatus, OcrModelStatus};
 
 #[derive(Clone)]
 pub struct AIService {
+    nlp_manager: NlpModelManager,
     ocr_engine: OcrEngine,
 }
 
 impl AIService {
-    pub fn new(ocr_models_dir: std::path::PathBuf) -> Self {
+    pub fn new(
+        ocr_models_dir: std::path::PathBuf,
+        nlp_models_dir: std::path::PathBuf,
+    ) -> Self {
         Self {
+            nlp_manager: NlpModelManager::new(nlp_models_dir),
             ocr_engine: OcrEngine::new(ocr_models_dir),
         }
     }
 
     pub fn get_ocr_model_status(&self) -> OcrModelStatus {
         self.ocr_engine.get_status()
+    }
+
+    pub fn get_nlp_model_status(&self, config: &crate::models::settings::LocalAiConfig) -> NlpModelStatus {
+        self.nlp_manager.get_status(&config.model_path)
     }
 
     pub fn analyze_transaction_text(
@@ -55,7 +65,8 @@ impl AIService {
                 }
                 Err(error) => {
                     tracing::warn!("cloud ai failed, falling back to local engine: {}", error);
-                    let engine = NlpEngine::new(&settings.local);
+                    self.nlp_manager.ensure_models_download_started();
+                    let engine = NlpEngine::new(&settings.local, self.nlp_manager.clone());
                     return Ok(engine.analyze_text(
                         text,
                         categories,
@@ -66,7 +77,8 @@ impl AIService {
             }
         }
 
-        let engine = NlpEngine::new(&settings.local);
+        self.nlp_manager.ensure_models_download_started();
+        let engine = NlpEngine::new(&settings.local, self.nlp_manager.clone());
         Ok(engine.analyze_text(
             text,
             categories,
@@ -118,7 +130,8 @@ impl AIService {
                         .ocr_engine
                         .extract_text_from_image(&request.media_type, &request.base64_data)
                         .context("本地 OCR 识别失败")?;
-                    let nlp_engine = NlpEngine::new(&settings.local);
+                    self.nlp_manager.ensure_models_download_started();
+                    let nlp_engine = NlpEngine::new(&settings.local, self.nlp_manager.clone());
                     let mut suggestion = nlp_engine.analyze_text(
                         &ocr_text,
                         categories,
@@ -135,7 +148,8 @@ impl AIService {
             .ocr_engine
             .extract_text_from_image(&request.media_type, &request.base64_data)
             .context("本地 OCR 识别失败")?;
-        let nlp_engine = NlpEngine::new(&settings.local);
+        self.nlp_manager.ensure_models_download_started();
+        let nlp_engine = NlpEngine::new(&settings.local, self.nlp_manager.clone());
         let mut suggestion = nlp_engine.analyze_text(
             &ocr_text,
             categories,

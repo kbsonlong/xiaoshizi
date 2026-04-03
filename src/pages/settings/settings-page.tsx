@@ -12,6 +12,7 @@ export function SettingsPage() {
   const {
     cloudSync,
     ai,
+    nlpModel,
     cloudStatus,
     syncActivity,
     ocrModel,
@@ -54,7 +55,7 @@ export function SettingsPage() {
   }, [ai, aiForm]);
 
   useEffect(() => {
-    if (!ocrModel.downloading) {
+    if (!ocrModel.downloading && !nlpModel.downloading) {
       return;
     }
 
@@ -63,7 +64,7 @@ export function SettingsPage() {
     }, 3000);
 
     return () => window.clearInterval(timer);
-  }, [fetchSettings, ocrModel.downloading]);
+  }, [fetchSettings, nlpModel.downloading, ocrModel.downloading]);
 
   return (
     <div className="space-y-6">
@@ -259,6 +260,38 @@ export function SettingsPage() {
           <p className="mt-1 text-muted-foreground">
             Cloud Model: {ai.cloud.model || "未保存"}
           </p>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">
+          <p className="font-semibold">本地 NLP 引擎</p>
+          <p className="mt-2 text-muted-foreground">
+            状态：{nlpModel.ready ? "基础模型已就绪" : nlpModel.downloading ? "下载中" : "规则引擎"}
+          </p>
+          {nlpModel.downloading ? (
+            <>
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary/80">
+                <div
+                  className="h-full rounded-full bg-sky-500 transition-[width] duration-300"
+                  style={{ width: `${Math.max(0, Math.min(100, nlpModel.progressPercent))}%` }}
+                />
+              </div>
+              <p className="mt-2 text-muted-foreground">
+                进度：{nlpModel.progressPercent.toFixed(1)}%
+                {nlpModel.currentFile ? ` · 当前文件：${nlpModel.currentFile}` : ""}
+              </p>
+            </>
+          ) : null}
+          <p className="mt-1 text-muted-foreground">引擎：{nlpModel.engine}</p>
+          <p className="mt-1 text-muted-foreground">
+            基础分类：{nlpModel.classifierReady ? "已就绪" : "未就绪"} · Tokenizer：
+            {nlpModel.tokenizerReady ? "已就绪" : "未就绪"} · NER：
+            {nlpModel.nerReady ? "已安装" : "预留"} · 意图：
+            {nlpModel.intentReady ? "已安装" : "预留"}
+          </p>
+          <p className="mt-1 break-all text-muted-foreground">
+            模型路径：{nlpModel.modelPath || "未配置"}
+          </p>
+          <p className="mt-1 text-muted-foreground">{nlpModel.message}</p>
         </div>
 
         <div className="mt-4 rounded-2xl border border-border/70 bg-white/70 px-4 py-4 text-sm">

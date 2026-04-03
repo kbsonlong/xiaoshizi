@@ -41,6 +41,7 @@ pub fn run() {
             let app_data_dir = app.path().app_local_data_dir()?;
             let db_path = app_data_dir.join("xiaoshizi.db");
             let ocr_models_dir = app_data_dir.join("models").join("ocr");
+            let nlp_models_dir = app_data_dir.join("models").join("nlp");
 
             if let Some(parent) = db_path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -54,7 +55,7 @@ pub fn run() {
                 transaction_service: TransactionService::new(db.clone()),
                 category_service: CategoryService::new(db.clone()),
                 settings_service,
-                ai_service: AIService::new(ocr_models_dir),
+                ai_service: AIService::new(ocr_models_dir, nlp_models_dir),
             });
 
             Ok(())

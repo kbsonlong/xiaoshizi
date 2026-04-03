@@ -56,6 +56,21 @@ const defaultBundle: SettingsBundle = {
       modelPath: "models/onnx/nlp/minilm-classifier.onnx",
     },
   },
+  nlpModel: {
+    ready: false,
+    downloading: false,
+    progressPercent: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    currentFile: null,
+    engine: "rule-engine",
+    classifierReady: false,
+    tokenizerReady: false,
+    nerReady: false,
+    intentReady: false,
+    modelPath: "models/onnx/nlp/minilm-classifier.onnx",
+    message: "当前版本使用内置规则引擎，尚未接入本地 NLP 模型下载与 ONNX 推理",
+  },
   localPreferences: {
     defaultAccount: "现金",
     defaultPageSize: 10,
@@ -194,6 +209,10 @@ function normalizeBundle(bundle: Partial<SettingsBundle>): SettingsBundle {
         ...defaultBundle.ai.local,
         ...bundle.ai?.local,
       },
+    },
+    nlpModel: {
+      ...defaultBundle.nlpModel,
+      ...bundle.nlpModel,
     },
     localPreferences: {
       ...defaultBundle.localPreferences,

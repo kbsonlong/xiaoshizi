@@ -68,11 +68,12 @@ impl OcrEngine {
         let text = self
             .run_local_ocr(&image)
             .context("执行本地 OCR 识别失败")?;
-        if text.is_empty() {
+        let cleaned_text = clean_ocr_text(&text);
+        if cleaned_text.is_empty() {
             bail!("本地 OCR 未识别出可用文字");
         }
 
-        Ok(text)
+        Ok(cleaned_text)
     }
 
     pub fn ensure_models_download_started(&self) {
@@ -193,6 +194,171 @@ impl OcrEngine {
             })
             .collect::<Vec<_>>();
         Ok(lines.join("\n"))
+    }
+}
+
+fn clean_ocr_text(text: &str) -> String {
+    let mut cleaned_lines = Vec::new();
+    let mut seen_boundary = false;
+
+    for raw_line in text.lines() {
+        let line = normalize_ocr_line(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+
+        if is_ocr_tail_boundary(&line) {
+            seen_boundary = true;
+            continue;
+        }
+        if seen_boundary {
+            continue;
+        }
+
+        if is_ocr_noise_line(&line) {
+            continue;
+        }
+
+        if cleaned_lines.last() == Some(&line) {
+            continue;
+        }
+
+        cleaned_lines.push(line);
+    }
+
+    cleaned_lines.join("\n")
+}
+
+fn normalize_ocr_line(line: &str) -> String {
+    line.replace('\t', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_string()
+}
+
+fn is_ocr_tail_boundary(line: &str) -> bool {
+    let boundary_keywords = ["备注", "点击写备注", "联系商家", "查看往来记录", "往来流水证明"];
+    boundary_keywords.iter().any(|keyword| line.contains(keyword))
+}
+
+fn is_ocr_noise_line(line: &str) -> bool {
+    let lowered = line.to_lowercase();
+    let exact_noise = [
+        "x",
+        "更多",
+        "请选择",
+        "账单详情",
+        "账单管理",
+        "账单分类",
+        "标签",
+        "计入收支",
+        "全部账单",
+        "当前状态",
+        "支付时间",
+        "交易时间",
+        "支付方式",
+        "付款方式",
+        "支付场景",
+        "商品说明",
+        "商户简称",
+        "交易用户",
+        "订单号",
+        "交易单号",
+        "商户单号",
+        "流水号",
+        "参考号",
+        "支付奖励",
+        "立即领取",
+        "联系商家",
+        "查看往来记录",
+        "往来流水证明",
+        "aa收款",
+        "账单服务",
+        "亲属卡管理",
+        "客服中心",
+    ];
+    if exact_noise.iter().any(|keyword| lowered == keyword.to_lowercase()) {
+        return true;
+    }
+
+    let contains_noise = [
+        "自动生成标签统计报告",
+        "本服务由财付通提供",
+        "银行卡(",
+        "信用卡(",
+        "尾号",
+        "立即领取",
+        "积分",
+    ];
+    if contains_noise
+        .iter()
+        .any(|keyword| lowered.contains(&keyword.to_lowercase()))
+    {
+        return true;
+    }
+
+    if line.chars().count() <= 2 && !line.contains('.') && !line.starts_with('-') && !contains_cjk(line)
+    {
+        return true;
+    }
+
+    if line.chars().all(|ch| ch.is_ascii_digit()) && line.chars().count() <= 4 {
+        return true;
+    }
+
+    let digit_count = line.chars().filter(|ch| ch.is_ascii_digit()).count();
+    if digit_count >= 12 && !contains_cjk(line) {
+        return true;
+    }
+
+    if is_status_bar_line(line) {
+        return true;
+    }
+
+    false
+}
+
+fn is_status_bar_line(line: &str) -> bool {
+    let digit_count = line.chars().filter(|ch| ch.is_ascii_digit()).count();
+    (line.contains(':') && digit_count <= 4) || (line.chars().all(|ch| ch.is_ascii_digit()) && digit_count <= 3)
+}
+
+fn contains_cjk(text: &str) -> bool {
+    text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_ocr_text;
+
+    #[test]
+    fn clean_ocr_text_removes_tail_and_noise() {
+        let raw = "13:20
+94
+账单详情
+淘宝闪购
+-11.44
+交易成功
+支付时间
+2026-03-31 18:56:44
+付款方式
+招商银行信用卡(4679)
+商品说明
+CoCo都可(番禺永旺广场店)外卖订单
+备注
+点击写备注
+联系商家";
+        let cleaned = clean_ocr_text(raw);
+        assert!(cleaned.contains("淘宝闪购"));
+        assert!(cleaned.contains("-11.44"));
+        assert!(cleaned.contains("CoCo都可(番禺永旺广场店)外卖订单"));
+        assert!(!cleaned.contains("13:20"));
+        assert!(!cleaned.contains("94"));
+        assert!(!cleaned.contains("备注"));
+        assert!(!cleaned.contains("联系商家"));
+        assert!(!cleaned.contains("招商银行信用卡(4679)"));
     }
 }
 
