@@ -8,9 +8,19 @@ const navItems = [
   { to: "/settings", label: "设置" },
 ];
 
-export function Sidebar() {
+type SidebarProps = {
+  className?: string;
+  onNavigate?: () => void;
+};
+
+export function Sidebar({ className, onNavigate }: SidebarProps) {
   return (
-    <aside className="hidden w-72 flex-col border-r border-border/70 bg-white/70 px-5 py-6 backdrop-blur lg:flex">
+    <aside
+      className={cn(
+        "flex w-72 flex-col border-r border-border/70 bg-white/70 px-5 py-6 backdrop-blur",
+        className,
+      )}
+    >
       <div className="rounded-3xl bg-gradient-to-br from-primary/90 to-orange-300 p-5 text-primary-foreground shadow-card">
         <p className="text-sm uppercase tracking-[0.25em] text-primary-foreground/80">
           XiaoShiZi
@@ -27,6 +37,7 @@ export function Sidebar() {
             key={item.to}
             to={item.to}
             end={item.to === "/"}
+            onClick={onNavigate}
             className={({ isActive }) =>
               cn(
                 "block rounded-2xl px-4 py-3 text-sm font-medium text-muted-foreground transition hover:bg-secondary hover:text-foreground",
