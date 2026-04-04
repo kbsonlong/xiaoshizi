@@ -7,6 +7,7 @@ This repository is a Tauri v2 desktop app with a React frontend and Rust backend
 - `docs/README.md`: documentation index.
 - `docs/development.md`: developer onboarding + daily workflow.
 - `docs/ios-development.md`: iOS simulator + device install (including free signing).
+- `docs/asr-research.md`: real-time ASR research (mobile-first, cloud-preferred with local fallback).
 - `docs/troubleshooting.md`: common errors and fixes.
 
 ## Build, Test, and Development Commands

@@ -1,6 +1,9 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { listen } from "@tauri-apps/api/event";
 import { analyzeTransactionImage, analyzeTransactionText } from "@/lib/api/ai";
+import { asrStartListening, asrStopListening } from "@/lib/api/asr";
 import { extractErrorMessage } from "@/lib/error-utils";
 import { TransactionDialog } from "@/components/transaction/transaction-dialog";
 import {
@@ -54,7 +57,7 @@ export function TransactionPage() {
     deleteTransaction,
     updateTransaction,
   } = useTransactionStore();
-  const { fetchSettings, localPreferences, ocrModel } = useSettingsStore();
+  const { fetchSettings, localPreferences, ocrModel, asrModel } = useSettingsStore();
   const [filters, setFilters] = useState<TransactionFiltersValue>({
     query: "",
     type: "all",
@@ -73,6 +76,11 @@ export function TransactionPage() {
   const [aiDraft, setAiDraft] = useState<AiDraftState>(EMPTY_AI_DRAFT);
   const [aiDraftVersion, setAiDraftVersion] = useState(0);
   const [ocrFileName, setOcrFileName] = useState<string | null>(null);
+  const [asrListening, setAsrListening] = useState(false);
+  const [asrText, setAsrText] = useState("");
+  const [asrError, setAsrError] = useState<string | null>(null);
+  const [asrDownloadOpen, setAsrDownloadOpen] = useState(false);
+  const [asrDownloadNotice, setAsrDownloadNotice] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const previousAutoOpenRef = useRef(false);
   const safeCategories = sanitizeCategories(categories);
@@ -82,6 +90,36 @@ export function TransactionPage() {
     void fetchBootstrap();
     void fetchSettings();
   }, [fetchBootstrap, fetchSettings]);
+
+  useEffect(() => {
+    let unlistenPartial: (() => void) | null = null;
+    let unlistenFinal: (() => void) | null = null;
+    let unlistenError: (() => void) | null = null;
+
+    void (async () => {
+      unlistenPartial = await listen<{ text: string }>("asr_partial", (event) => {
+        setAsrText(event.payload.text);
+      });
+
+      unlistenFinal = await listen<{ text: string }>("asr_final", (event) => {
+        const text = event.payload.text;
+        setAsrText(text);
+        setAsrListening(false);
+        void handleVoiceFinal(text);
+      });
+
+      unlistenError = await listen<{ message: string }>("asr_error", (event) => {
+        setAsrError(event.payload.message);
+        setAsrListening(false);
+      });
+    })();
+
+    return () => {
+      unlistenPartial?.();
+      unlistenFinal?.();
+      unlistenError?.();
+    };
+  }, []);
 
   useEffect(() => {
     setPageSize(localPreferences.defaultPageSize);
@@ -114,6 +152,18 @@ export function TransactionPage() {
 
     return () => window.clearInterval(timer);
   }, [aiNotice, fetchSettings, ocrModel.downloading, ocrModel.ready]);
+
+  useEffect(() => {
+    if (!asrModel.downloading) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void fetchSettings();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [asrModel.downloading, fetchSettings]);
 
   const filteredTransactions = transactions.filter((transaction) => {
     const query = filters.query.trim().toLowerCase();
@@ -186,6 +236,75 @@ export function TransactionPage() {
       setAiLoading(false);
     }
   }
+
+  async function handleVoiceFinal(text: string) {
+    const input = text.trim();
+    if (!input) {
+      return;
+    }
+
+    setAiInput(input);
+    setAiLoading(true);
+    setAiError(null);
+    setAiNotice(null);
+    setOcrFileName(null);
+
+    try {
+      const suggestion = await analyzeTransactionText({ text: input });
+      applySuggestionToDraft(
+        suggestion,
+        setAiSuggestion,
+        setAiDraft,
+        accountOptions,
+        localPreferences.defaultAccount,
+      );
+      setAiDraftVersion((value) => value + 1);
+      setAddDialogOpenSignal((value) => value + 1);
+    } catch (error) {
+      setAiError(extractErrorMessage(error, "AI 识别失败"));
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  const asrDownloadDialog =
+    asrDownloadOpen && typeof document !== "undefined"
+      ? createPortal(
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/20 p-4 backdrop-blur-sm">
+            <Card className="w-full max-w-lg">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold">正在准备语音识别</h3>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {asrDownloadNotice ??
+                      "本地语音识别模型缺失，系统会在后台自动下载。下载完成后即可开始语音记账。"}
+                  </p>
+                </div>
+                <Button variant="ghost" type="button" onClick={() => setAsrDownloadOpen(false)}>
+                  关闭
+                </Button>
+              </div>
+              <div className="mt-5 space-y-2 text-sm text-muted-foreground">
+                <div className="flex items-center justify-between gap-3">
+                  <span>下载进度</span>
+                  <span>{asrModel.progressPercent.toFixed(1)}%</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-secondary">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-300"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, asrModel.progressPercent))}%`,
+                    }}
+                  />
+                </div>
+                <div>{asrModel.message}</div>
+                {asrModel.currentFile ? <div>当前步骤：{asrModel.currentFile}</div> : null}
+              </div>
+            </Card>
+          </div>,
+          document.body,
+        )
+      : null;
 
   async function handleImageSelected(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -300,6 +419,7 @@ export function TransactionPage() {
 
   return (
     <div className="space-y-6">
+      {asrDownloadDialog}
       <Card>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -333,6 +453,49 @@ export function TransactionPage() {
                   type="file"
                 />
                 <Button
+                  disabled={aiLoading || asrListening}
+                  onClick={() => {
+                    setAsrError(null);
+                    setAsrText("");
+                    void (async () => {
+                      try {
+                        setAsrDownloadNotice(null);
+                        setAsrListening(true);
+                        await asrStartListening();
+                      } catch (error) {
+                        setAsrListening(false);
+                        const message = extractErrorMessage(error, "语音识别启动失败");
+                        if (message.startsWith("ASR_MODEL_DOWNLOAD_STARTED::")) {
+                          const notice = message.replace(
+                            "ASR_MODEL_DOWNLOAD_STARTED::",
+                            "",
+                          );
+                          setAsrDownloadNotice(notice);
+                          setAsrDownloadOpen(true);
+                          void fetchSettings();
+                          return;
+                        }
+                        setAsrError(message);
+                      }
+                    })();
+                  }}
+                  type="button"
+                  variant="secondary"
+                >
+                  {asrListening ? "语音中..." : "语音记账"}
+                </Button>
+                <Button
+                  disabled={!asrListening}
+                  onClick={() => {
+                    setAsrListening(false);
+                    void asrStopListening();
+                  }}
+                  type="button"
+                  variant="ghost"
+                >
+                  停止语音
+                </Button>
+                <Button
                   disabled={aiLoading}
                   onClick={() => imageInputRef.current?.click()}
                   type="button"
@@ -349,6 +512,16 @@ export function TransactionPage() {
                 </Button>
               </div>
             </div>
+            {asrText ? (
+              <div className="rounded-2xl border border-border/70 bg-white/70 px-4 py-3 text-sm text-muted-foreground">
+                语音识别：{asrText}
+              </div>
+            ) : null}
+            {asrError ? (
+              <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+                {asrError}
+              </div>
+            ) : null}
             {ocrFileName ? (
               <div className="text-sm text-muted-foreground">
                 最近识别图片：{ocrFileName}

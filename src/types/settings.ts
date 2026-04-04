@@ -47,6 +47,16 @@ export type OcrModelStatus = {
   message: string;
 };
 
+export type AsrModelStatus = {
+  ready: boolean;
+  downloading: boolean;
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  currentFile: string | null;
+  message: string;
+};
+
 export type NlpModelStatus = {
   ready: boolean;
   downloading: boolean;
@@ -83,6 +93,7 @@ export type SettingsBundle = {
   ai: AiSettings;
   nlpModel: NlpModelStatus;
   ocrModel: OcrModelStatus;
+  asrModel: AsrModelStatus;
   localPreferences: LocalPreferences;
   cloudStatus: CloudSyncStatus;
   syncActivity: SyncActivity;

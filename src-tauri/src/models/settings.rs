@@ -63,6 +63,18 @@ pub struct OcrModelStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+pub struct AsrModelStatus {
+    pub ready: bool,
+    pub downloading: bool,
+    pub progress_percent: f64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub current_file: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct NlpModelStatus {
     pub ready: bool,
     pub downloading: bool,
@@ -114,6 +126,7 @@ pub struct SettingsBundle {
     pub ai: AiSettings,
     pub nlp_model: NlpModelStatus,
     pub ocr_model: OcrModelStatus,
+    pub asr_model: AsrModelStatus,
     pub local_preferences: LocalPreferences,
     pub cloud_status: CloudSyncStatus,
     pub sync_activity: SyncActivity,
@@ -185,6 +198,7 @@ impl Default for SettingsBundle {
             ai: AiSettings::default(),
             nlp_model: NlpModelStatus::default(),
             ocr_model: OcrModelStatus::default(),
+            asr_model: AsrModelStatus::default(),
             local_preferences: LocalPreferences::default(),
             cloud_status: CloudSyncStatus {
                 configured: false,
@@ -215,6 +229,20 @@ impl Default for OcrModelStatus {
             total_bytes: 0,
             current_file: None,
             message: "本地 OCR 模型尚未下载".into(),
+        }
+    }
+}
+
+impl Default for AsrModelStatus {
+    fn default() -> Self {
+        Self {
+            ready: false,
+            downloading: false,
+            progress_percent: 0.0,
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            current_file: None,
+            message: "本地语音识别模型尚未下载".into(),
         }
     }
 }

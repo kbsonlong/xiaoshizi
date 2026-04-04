@@ -42,6 +42,7 @@ impl SettingsService {
             ai,
             nlp_model: crate::models::settings::NlpModelStatus::default(),
             ocr_model: crate::models::settings::OcrModelStatus::default(),
+            asr_model: crate::models::settings::AsrModelStatus::default(),
             local_preferences,
             cloud_status,
             sync_activity,

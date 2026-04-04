@@ -38,6 +38,10 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+sherpa-rs = { version = "0.6", default-features = true, features = ["download-binaries", "sys"] }
+cpal = "0.15"
+tar = "0.4"
+bzip2 = "0.4"
 
 [patch.crates-io]
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry-2.10.1" }

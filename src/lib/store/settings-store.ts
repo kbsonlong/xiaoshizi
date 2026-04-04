@@ -86,6 +86,15 @@ const defaultBundle: SettingsBundle = {
     currentFile: null,
     message: "本地 OCR 模型尚未下载",
   },
+  asrModel: {
+    ready: false,
+    downloading: false,
+    progressPercent: 0,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    currentFile: null,
+    message: "本地语音识别模型尚未下载",
+  },
   cloudStatus: {
     configured: false,
     enabled: false,
@@ -223,6 +232,10 @@ function normalizeBundle(bundle: Partial<SettingsBundle>): SettingsBundle {
     ocrModel: {
       ...defaultBundle.ocrModel,
       ...bundle.ocrModel,
+    },
+    asrModel: {
+      ...defaultBundle.asrModel,
+      ...bundle.asrModel,
     },
     cloudStatus: {
       ...defaultBundle.cloudStatus,
