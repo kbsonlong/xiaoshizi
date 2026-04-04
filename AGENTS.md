@@ -3,10 +3,18 @@
 ## Project Structure & Module Organization
 This repository is a Tauri v2 desktop app with a React frontend and Rust backend. Frontend code lives in `src/`: pages in `src/pages`, reusable UI in `src/components`, state and API wrappers in `src/lib`, and shared types in `src/types`. Static assets are split between `public/` and `src/assets/`. Native code lives in `src-tauri/src/`, organized by `commands`, `services`, `repositories`, `models`, `database`, `ai`, and `cloud`. Planning notes and architecture docs live in `docs/`.
 
+## Documentation
+- `docs/README.md`: documentation index.
+- `docs/development.md`: developer onboarding + daily workflow.
+- `docs/ios-development.md`: iOS simulator + device install (including free signing).
+- `docs/troubleshooting.md`: common errors and fixes.
+
 ## Build, Test, and Development Commands
 - `npm install`: install Node dependencies.
 - `npm run dev`: start the Vite frontend only.
 - `npm run tauri dev`: run the full desktop app with the Tauri shell.
+- `npx tauri ios dev "<Device Name>"`: run on iOS Simulator (e.g. "iPhone 17").
+- `npx tauri ios dev --open`: open Xcode for iOS target (recommended before running on a physical phone).
 - `npm run build`: run TypeScript checks and produce the frontend build in `dist/`.
 - `cargo check --manifest-path src-tauri/Cargo.toml`: verify Rust compilation.
 - `cargo test --manifest-path src-tauri/Cargo.toml`: run Rust unit tests, including the `nlp_engine` tests.
