@@ -89,10 +89,35 @@ unzip -l src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-univers
 npx tauri android build --apk --debug --target aarch64
 ```
 
+## 3. 把模型文件打包进 APK
+
+### 3.1 目标
+
+- 首次安装后无需联网下载 OCR/NLP 模型
+- 模型随 APK 一起分发，启动后自动解包到 App 数据目录
+
+### 3.2 实现方式
+
+- Gradle 在 `preBuild` 前执行 `prepareBundledModels`：
+  - 下载 NLP 模型（minilm-classifier.onnx / model.onnx_data / tokenizer.json）到 `app/src/main/assets/models/nlp/`
+  - 下载 OCR 模型（PP-OCRv5_mobile_det.mnn / PP-OCRv5_mobile_rec.mnn / ppocr_keys_v5.txt）到 `app/src/main/assets/models/ocr/`
+  - 同时写入 ready marker 文件（`.nlp_models_ready.json` / `.rust_ocr_ready.json`）
+  - 入口文件：[app/build.gradle.kts](file:///Users/kbsonlong/Code/xiaoshizi/src-tauri/gen/android/app/build.gradle.kts)
+- App 启动时在 `MainActivity.onCreate` 把 `assets/models/**` 拷贝到 `filesDir/models/**`：
+  - 入口文件：[MainActivity.kt](file:///Users/kbsonlong/Code/xiaoshizi/src-tauri/gen/android/app/src/main/java/com/xiaoshizi/bookkeeping/MainActivity.kt)
+
+### 3.3 开关
+
+- 默认开启：下载并打包 NLP/OCR 模型
+- 如果你想跳过（例如离线构建或不想增大 APK）：
+
+```bash
+./src-tauri/gen/android/gradlew --project-dir ./src-tauri/gen/android :app:compileUniversalDebugKotlin -PbundleModels=false
+```
+
 ## 3. 设备调试常用命令
 
 - 列出设备：`adb devices`
 - 清日志：`adb logcat -c`
 - 启动 Activity：`adb shell am start -n com.xiaoshizi.bookkeeping/.MainActivity -W`
 - 过滤崩溃：`adb logcat | grep -E "AndroidRuntime|FATAL EXCEPTION|UnsatisfiedLinkError|dlopen failed"`
-
