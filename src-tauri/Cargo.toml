@@ -16,6 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -27,7 +28,7 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 image = "0.25"
 ocr-rs = "2.2"
-ort = "2.0.0-rc.10"
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "tracing", "api-24", "download-binaries", "copy-dylibs", "load-dynamic", "tls-rustls"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -39,9 +40,11 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 sherpa-rs = { version = "0.6", default-features = true, features = ["download-binaries", "sys"] }
-cpal = "0.15"
 tar = "0.4"
 bzip2 = "0.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cpal = "0.15"
 
 [patch.crates-io]
 tauri-runtime-wry = { path = "vendor/tauri-runtime-wry-2.10.1" }
